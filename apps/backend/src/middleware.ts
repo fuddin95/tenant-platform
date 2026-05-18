@@ -1,15 +1,16 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from './types/errors';
+import { logger } from './utils/logger';
 
 export const requestLogger = (req: Request, _res: Response, next: NextFunction): void => {
-  console.warn(`${req.method} ${req.path}`);
+  logger.warn(`${req.method} ${req.path}`, { reqId: req.id });
   next();
 };
 
 export const errorHandler = (
   err: unknown,
-  _req: Request,
+  req: Request,
   res: Response,
   _next: NextFunction
 ): void => {
@@ -22,6 +23,6 @@ export const errorHandler = (
     return;
   }
   // Never expose internal errors to the client
-  console.error('Unhandled error:', err);
+  logger.error('Unhandled error', { reqId: req.id, err: String(err) });
   res.status(500).json({ error: 'Internal server error' });
 };
