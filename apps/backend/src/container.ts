@@ -112,6 +112,7 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
         withLandlordAuth,
       ),
     },
+    // grants router owns its own path segments (/grants, /applications/:id/grants) — mount at bare /api/v1
     { path: '/api/v1', router: makeGrantRouter(makeGrantHandlers(grantService), withTenantAuth) },
     {
       path: '/api/v1/documents',
