@@ -104,13 +104,13 @@ const profileRouter = makeProfileRouter(makeProfileHandlers(profileService), wit
 const notifRouter = makeNotificationRouter(makeNotificationHandlers(notifService), requireAuth);
 
 const app = createApp([
-  { path: '/api/auth', router: authRouter },
-  { path: '/api/properties', router: propertyRouter },
-  { path: '/api/applications', router: appRouter },
-  { path: '/api', router: grantRouter },
-  { path: '/api/documents', router: documentRouter },
-  { path: '/api/profile', router: profileRouter },
-  { path: '/api/notifications', router: notifRouter },
+  { path: '/api/v1/auth', router: authRouter },
+  { path: '/api/v1/properties', router: propertyRouter },
+  { path: '/api/v1/applications', router: appRouter },
+  { path: '/api/v1', router: grantRouter },
+  { path: '/api/v1/documents', router: documentRouter },
+  { path: '/api/v1/profile', router: profileRouter },
+  { path: '/api/v1/notifications', router: notifRouter },
 ]);
 
 app.listen(env.PORT, () => {
