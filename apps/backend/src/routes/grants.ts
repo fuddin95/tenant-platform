@@ -7,9 +7,10 @@ export const makeGrantRouter = (
   withTenantAuth: RequestHandler,
 ): Router => {
   const router = Router({ mergeParams: true });
-  router.use(withTenantAuth);
-  router.get('/grants', handlers.list);
-  router.post('/applications/:applicationId/grants', handlers.create);
-  router.delete('/applications/:applicationId/grants/:grantId', handlers.revoke);
+  // Apply withTenantAuth per-route so it does not intercept non-grant paths
+  // when this router is mounted at the bare /api/v1 prefix.
+  router.get('/grants', withTenantAuth, handlers.list);
+  router.post('/applications/:applicationId/grants', withTenantAuth, handlers.create);
+  router.delete('/applications/:applicationId/grants/:grantId', withTenantAuth, handlers.revoke);
   return router;
 };
