@@ -12,4 +12,6 @@ const EnvSchema = z.object({
   FRONTEND_URL: z.string().url().default('http://localhost:3000'),
 });
 
+export type Env = z.infer<typeof EnvSchema>;
+
 export const env = EnvSchema.parse(process.env);
