@@ -52,7 +52,9 @@ describe('document handlers', () => {
       sizeBytes: 512000,
     };
 
-    it('returns 200 with uploadUrl, storageKey, and documentId', async () => {
+    // Constitution Rule 2: raw S3 keys never reach the client. This previously
+    // asserted storageKey WAS returned, codifying the leak as correct behaviour.
+    it('returns 200 with uploadUrl and documentId, and never the raw storageKey', async () => {
       mockService.getUploadUrl.mockResolvedValue({
         uploadUrl: 'https://s3.example.com/presigned-put',
         storageKey: 'tenants/tenant-1/abc/passport.pdf',
@@ -64,11 +66,13 @@ describe('document handlers', () => {
         .send(validBody);
 
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({
+      expect(res.body).toEqual({
         uploadUrl: 'https://s3.example.com/presigned-put',
-        storageKey: 'tenants/tenant-1/abc/passport.pdf',
         documentId: DOCUMENT_ID,
       });
+      expect(res.body).not.toHaveProperty('storageKey');
+      // Belt and braces: the key must not appear anywhere in the serialised body.
+      expect(JSON.stringify(res.body)).not.toContain('tenants/tenant-1');
       expect(mockService.getUploadUrl).toHaveBeenCalledWith(
         TENANT_ID,
         'GOVERNMENT_ID',

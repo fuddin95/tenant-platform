@@ -85,6 +85,40 @@ describe('profile handlers', () => {
 
       expect(mockWithTenantAuth).toHaveBeenCalled();
     });
+
+    // Constitution Rule 2 + schema.prisma: storageKey is "NEVER returned to client
+    // directly". The repository's `include: { documents: ... }` pulls whole Document
+    // rows, so the key must be stripped at the HTTP boundary. The fixture above uses
+    // an empty documents array, which never exercised this path.
+    it('never returns the raw storageKey on documents', async () => {
+      mockService.getOrCreate.mockResolvedValue({
+        ...baseProfile,
+        references: [],
+        documents: [
+          {
+            id: 'doc-1',
+            profileId: PROFILE_ID,
+            type: 'GOVERNMENT_ID',
+            storageKey: 'tenants/tenant-1/abc/passport.pdf',
+            fileName: 'passport.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 512000,
+            replacedAt: null,
+            uploadedAt: new Date(),
+          },
+        ],
+      } as ProfileWithDocs);
+
+      const res = await request(makeApp(mockService, mockWithTenantAuth)).get('/api/profile');
+
+      expect(res.status).toBe(200);
+      expect(res.body.documents).toHaveLength(1);
+      expect(res.body.documents[0]).not.toHaveProperty('storageKey');
+      // The key must not survive anywhere in the serialised payload.
+      expect(JSON.stringify(res.body)).not.toContain('tenants/tenant-1');
+      // Non-sensitive document fields must still be present.
+      expect(res.body.documents[0]).toMatchObject({ id: 'doc-1', fileName: 'passport.pdf' });
+    });
   });
 
   describe('POST /api/profile/references', () => {

@@ -34,7 +34,11 @@ export const makeDocumentHandlers = (service: DocumentService): DocumentHandlers
       input.mimeType,
       input.sizeBytes,
     );
-    res.json(result);
+    // Constitution Rule 2: the raw S3 key never reaches the client. The service
+    // needs storageKey internally, but it is stripped here at the HTTP boundary —
+    // the client only ever needs the pre-signed URL and the document id.
+    const { storageKey: _storageKey, ...safe } = result;
+    res.json(safe);
   }),
 
   getViewUrl: asyncHandler(async (req, res) => {
