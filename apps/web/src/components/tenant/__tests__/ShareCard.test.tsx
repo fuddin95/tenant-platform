@@ -66,7 +66,11 @@ describe('ShareCard', () => {
     expect(screen.getByText('SHARED')).toBeInTheDocument();
   });
 
-  it('displays Revoke button', () => {
+  // Constitution Rule 4: revocation is backend-enforced and "UI-only revocation is a bug".
+  // ShareCard is presentational and deliberately renders NO revoke control — a button
+  // here with no wired action would let a tenant believe access was cut when it was not.
+  // Real revocation lives in GrantManager, which posts to revokeGrantAction.
+  it('renders no revoke control', () => {
     render(
       <ShareCard
         name="Test"
@@ -77,6 +81,7 @@ describe('ShareCard', () => {
       />
     );
 
-    expect(screen.getByText(/Revoke/)).toBeInTheDocument();
+    expect(screen.queryByText(/Revoke/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Icon } from '@/components/ui/Icon';
 
 export type ShareCardProps = {
   readonly name: string;
@@ -140,22 +141,8 @@ export function ShareCard({
           }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            🕐 {expiresLabel}
+            <Icon name="Clock" size="sm" /> {expiresLabel}
           </span>
-          <button
-            className="rounded-full px-2.5 py-1 text-xs font-medium"
-            style={{
-              background: `var(--glass-soft)`,
-              borderRadius: `var(--radius-md)`,
-              border: `1px solid var(--glass-border)`,
-              color: `var(--fg-1)`,
-              cursor: 'pointer',
-              fontSize: '12px',
-              padding: '6px 12px',
-            }}
-          >
-            🗑️ Revoke
-          </button>
         </div>
       </div>
     </div>
