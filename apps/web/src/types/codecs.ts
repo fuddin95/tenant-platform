@@ -1,5 +1,10 @@
 export * from '@rental-trust/types';
 import * as t from 'io-ts';
+import {
+  PropertyStatusCodec,
+  ApplicationStatusCodec,
+  DocumentTypeCodec,
+} from '@rental-trust/types';
 
 // FE-only codecs
 export const TenantProfileCodec = t.type({
@@ -22,3 +27,299 @@ export type TenantProfile = t.TypeOf<typeof TenantProfileCodec>;
 
 export const ApiErrorCodec = t.type({ error: t.string });
 export type ApiError = t.TypeOf<typeof ApiErrorCodec>;
+
+// ─────────────────────────────────────────────────────────────────────────
+// Backend API response codecs
+//
+// Everything below is derived by reading the actual handlers/services in
+// apps/backend/src/handlers and apps/backend/src/services — not guessed —
+// and is consumed by the typed client in apps/web/src/lib/api.ts.
+//
+// A few names deliberately do NOT reuse similarly-named codecs re-exported
+// above from @rental-trust/types (PropertyCardCodec, ApplicationSummaryCodec,
+// AccessGrantCodec): those were hand-written earlier and, on inspection,
+// don't match what the backend actually sends on the wire (see notes below
+// each one). Rather than change codecs another test file depends on, new
+// precise codecs are added here under different names, and api.ts uses
+// those.
+// ─────────────────────────────────────────────────────────────────────────
+
+export const RoleCodec = t.union([t.literal('LANDLORD'), t.literal('TENANT')]);
+export type Role = t.TypeOf<typeof RoleCodec>;
+
+// Derived locally — @rental-trust/types exports PropertyStatusCodec but no
+// corresponding `PropertyStatus` type alias.
+export type PropertyStatus = t.TypeOf<typeof PropertyStatusCodec>;
+
+// POST /auth/register, POST /auth/login, GET /auth/me
+// (apps/backend/src/services/auth.service.ts SafeUser — passwordHash is
+// stripped server-side before this is ever built)
+export const SafeUserCodec = t.type({
+  id: t.string,
+  email: t.string,
+  name: t.string,
+  role: RoleCodec,
+});
+export type SafeUser = t.TypeOf<typeof SafeUserCodec>;
+
+// ── Properties ─────────────────────────────────────────────────────────
+//
+// GOTCHA: Property.rent is a Prisma `Decimal(10,2)`. Prisma's Decimal has a
+// custom toJSON() that returns a STRING, so res.json() on a raw Property row
+// sends `rent` over the wire as e.g. "1500.00" — a JSON string, not a
+// number — for every landlord CRUD endpoint (list/create/getById/update).
+// The one exception is GET /properties/apply/:slug, whose repository method
+// (IPropertyRepository.findBySlug) explicitly does `rent: Number(row.rent)`
+// before responding, so THAT endpoint sends a real JSON number. This codec
+// accepts either wire shape and always decodes to `number`, so callers
+// never have to special-case the inconsistency.
+export const DecimalStringCodec = new t.Type<number, string, unknown>(
+  'DecimalString',
+  (u): u is number => typeof u === 'number',
+  (u, c) => {
+    if (typeof u === 'number') return t.success(u);
+    if (typeof u === 'string' && u.trim() !== '' && !Number.isNaN(Number(u))) {
+      return t.success(Number(u));
+    }
+    return t.failure(u, c);
+  },
+  String,
+);
+
+// Full Property row — GET /properties, GET /properties/:id,
+// POST /properties, PATCH /properties/:id
+const PropertyBaseCodec = t.type({
+  id: t.string,
+  landlordId: t.string,
+  address: t.string,
+  unitNumber: t.union([t.string, t.null]),
+  city: t.string,
+  rent: DecimalStringCodec,
+  bedrooms: t.number,
+  applySlug: t.string,
+  status: PropertyStatusCodec,
+  requiredDocs: t.array(DocumentTypeCodec),
+  createdAt: t.string,
+  updatedAt: t.string,
+});
+export const PropertyCodec = PropertyBaseCodec;
+export type Property = t.TypeOf<typeof PropertyCodec>;
+
+// GET /properties returns PropertyWithCount (Property + applicationCount)
+export const PropertyWithCountCodec = t.intersection([
+  PropertyBaseCodec,
+  t.type({ applicationCount: t.number }),
+]);
+export type PropertyWithCount = t.TypeOf<typeof PropertyWithCountCodec>;
+
+// GET /properties/apply/:slug (PUBLIC, unauthenticated).
+// property.handlers.ts `getBySlug` explicitly destructures off `id` and
+// `landlordId` before responding — `{ id: _id, landlordId: _lid, ...publicView }`
+// — so those two fields are NOT part of the wire shape even though the
+// backend's internal `PublicProperty` type declares them.
+export const PublicPropertyCodec = t.type({
+  address: t.string,
+  city: t.string,
+  rent: t.number,
+  bedrooms: t.number,
+  landlordName: t.string,
+  requiredDocs: t.array(DocumentTypeCodec),
+});
+export type PublicProperty = t.TypeOf<typeof PublicPropertyCodec>;
+
+// GET /properties/:id/applications — landlord's application cards for one
+// property (apps/backend/src/repositories/interfaces/IApplicationRepository.ts
+// ApplicationCard)
+export const ApplicationCardCodec = t.type({
+  id: t.string,
+  tenantName: t.string,
+  submittedAt: t.string,
+  status: ApplicationStatusCodec,
+  profileCompletion: t.number,
+  missingDocs: t.array(DocumentTypeCodec),
+});
+export type ApplicationCard = t.TypeOf<typeof ApplicationCardCodec>;
+
+// ── Applications ───────────────────────────────────────────────────────
+
+// GET /applications/mine — tenant's own application summaries
+// (IApplicationRepository.ApplicationSummary). Named distinctly from the
+// pre-existing `ApplicationSummaryCodec` re-exported above from
+// @rental-trust/types, whose shape (id/status/submittedAt/propertyId)
+// does not match what this endpoint actually returns.
+export const TenantApplicationSummaryCodec = t.type({
+  id: t.string,
+  propertyAddress: t.string,
+  landlordName: t.string,
+  submittedAt: t.string,
+  grantStatus: t.union([t.literal('ACTIVE'), t.literal('EXPIRED'), t.literal('REVOKED')]),
+});
+export type TenantApplicationSummary = t.TypeOf<typeof TenantApplicationSummaryCodec>;
+
+// POST /applications (ApplicationService.SubmitResult)
+export const SubmitApplicationResultCodec = t.type({
+  applicationId: t.string,
+  grantId: t.string,
+});
+export type SubmitApplicationResult = t.TypeOf<typeof SubmitApplicationResultCodec>;
+
+// GET /applications/:id and PATCH /applications/:id/status.
+// application.service.ts `getById` returns the raw Application row for a
+// LANDLORD caller, and the same row with `status` stripped for a TENANT
+// caller (schema.prisma comments this as "NOT shown to tenant" —
+// Constitution Rule 6). `status` is therefore optional here to cover both
+// call sites with one codec; `updateStatus` (LANDLORD-only) always includes it.
+const ApplicationDetailBaseCodec = t.type({
+  id: t.string,
+  tenantId: t.string,
+  propertyId: t.string,
+  submittedAt: t.string,
+  updatedAt: t.string,
+});
+export const ApplicationDetailCodec = t.intersection([
+  ApplicationDetailBaseCodec,
+  t.partial({ status: ApplicationStatusCodec }),
+]);
+export type ApplicationDetail = t.TypeOf<typeof ApplicationDetailCodec>;
+
+// ── Grants ─────────────────────────────────────────────────────────────
+
+// GET /grants — tenant's grant list (IGrantRepository.GrantSummary)
+export const GrantSummaryCodec = t.type({
+  id: t.string,
+  landlordName: t.string,
+  propertyAddress: t.string,
+  grantedAt: t.string,
+  expiresAt: t.string,
+  allowedDocs: t.array(DocumentTypeCodec),
+  status: t.union([t.literal('ACTIVE'), t.literal('EXPIRED'), t.literal('REVOKED')]),
+});
+export type GrantSummary = t.TypeOf<typeof GrantSummaryCodec>;
+
+// POST /applications/:applicationId/grants — raw AccessGrant row
+// (grant.service.ts `create` returns grantRepo.create(...) unmodified).
+// Deliberately NOT reusing the pre-existing `AccessGrantCodec` re-exported
+// above from @rental-trust/types: that codec omits `applicationId` and
+// `revokedBy`, both of which are present on the real Prisma row this
+// endpoint returns.
+export const CreatedGrantCodec = t.type({
+  id: t.string,
+  applicationId: t.string,
+  grantedAt: t.string,
+  expiresAt: t.string,
+  revokedAt: t.union([t.string, t.null]),
+  revokedBy: t.union([t.string, t.null]),
+  allowedDocs: t.array(DocumentTypeCodec),
+});
+export type CreatedGrant = t.TypeOf<typeof CreatedGrantCodec>;
+
+// ── Documents ──────────────────────────────────────────────────────────
+//
+// SECURITY (Constitution Rule 2 — "raw S3 keys never reach the client"):
+// as read today, DocumentService.getUploadUrl
+// (apps/backend/src/services/document.service.ts) returns
+// `{ uploadUrl, storageKey, documentId }`, and the handler passes that
+// straight through with `res.json(result)` — the raw S3 storageKey IS
+// present on the wire for POST /documents/upload-url. This is a backend
+// bug and should be fixed at the source (the service should not return
+// storageKey at all). Until then, this codec uses `t.exact` so storageKey
+// is stripped during decode and never reaches any caller of this client.
+export const DocumentUploadUrlCodec = t.exact(
+  t.type({
+    uploadUrl: t.string,
+    documentId: t.string,
+  }),
+);
+export type DocumentUploadUrl = t.TypeOf<typeof DocumentUploadUrlCodec>;
+
+// GET /documents/:documentId/url (DocumentService.GetViewUrlResult)
+export const DocumentViewUrlCodec = t.type({
+  url: t.string,
+  expiresAt: t.string,
+});
+export type DocumentViewUrl = t.TypeOf<typeof DocumentViewUrlCodec>;
+
+// ── Profile ────────────────────────────────────────────────────────────
+//
+// SECURITY (Constitution Rule 2): GET /profile
+// (profile.repository.ts `findByTenantId`) includes full Document rows via
+// a Prisma `include`, which — like the upload-url leak above — carries the
+// raw `storageKey` field over the wire for every document in the profile.
+// This codec deliberately omits storageKey from its shape and uses
+// `t.exact` to strip it on decode, so it never reaches any caller of this
+// client. This should also be fixed backend-side (select only safe columns).
+export const ProfileDocumentCodec = t.exact(
+  t.type({
+    id: t.string,
+    profileId: t.string,
+    type: DocumentTypeCodec,
+    fileName: t.string,
+    mimeType: t.string,
+    sizeBytes: t.number,
+    replacedAt: t.union([t.string, t.null]),
+    uploadedAt: t.string,
+  }),
+);
+export type ProfileDocument = t.TypeOf<typeof ProfileDocumentCodec>;
+
+export const TenantReferenceCodec = t.type({
+  id: t.string,
+  profileId: t.string,
+  name: t.string,
+  relationship: t.string,
+  phone: t.union([t.string, t.null]),
+  email: t.union([t.string, t.null]),
+  createdAt: t.string,
+});
+export type TenantReference = t.TypeOf<typeof TenantReferenceCodec>;
+
+// GET /profile — full profile with documents + references
+// (IProfileRepository.ProfileWithDocs).
+//
+// NOTE: this is intentionally a NEW codec, not a rewrite of the
+// pre-existing `TenantProfileCodec` above. That codec's shape is locked in
+// by an existing test (apps/web/src/types/__tests__/codecs.test.ts) that is
+// outside this task's file-ownership boundary, and it does not match the
+// real backend response anyway (it's missing references, createdAt,
+// updatedAt, and several document fields). `ProfileCodec` here is the
+// accurate one, and it's what apps/web/src/lib/api.ts actually decodes
+// against.
+export const ProfileCodec = t.type({
+  id: t.string,
+  tenantId: t.string,
+  completionPercent: t.number,
+  createdAt: t.string,
+  updatedAt: t.string,
+  documents: t.array(ProfileDocumentCodec),
+  references: t.array(TenantReferenceCodec),
+});
+export type Profile = t.TypeOf<typeof ProfileCodec>;
+
+// ── Notifications ──────────────────────────────────────────────────────
+
+export const ActorTypeCodec = t.union([
+  t.literal('TENANT'),
+  t.literal('LANDLORD'),
+  t.literal('SYSTEM'),
+]);
+export type ActorType = t.TypeOf<typeof ActorTypeCodec>;
+
+export const NotificationTypeCodec = t.union([
+  t.literal('MISSING_DOCUMENTS'),
+  t.literal('LANDLORD_VIEWED_PROFILE'),
+  t.literal('ACCESS_EXPIRING_SOON'),
+  t.literal('APPLICATION_RECEIVED'),
+]);
+export type NotificationType = t.TypeOf<typeof NotificationTypeCodec>;
+
+// GET /notifications, PATCH /notifications/:id/read
+export const NotificationCodec = t.type({
+  id: t.string,
+  applicationId: t.string,
+  recipientId: t.string,
+  recipientType: ActorTypeCodec,
+  type: NotificationTypeCodec,
+  read: t.boolean,
+  createdAt: t.string,
+});
+export type Notification = t.TypeOf<typeof NotificationCodec>;
