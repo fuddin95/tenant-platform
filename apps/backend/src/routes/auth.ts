@@ -11,5 +11,8 @@ export const makeAuthRouter = (
   router.post('/login', handlers.login);
   router.post('/logout', requireAuth, handlers.logout);
   router.get('/me', requireAuth, handlers.me);
+  router.get('/google', handlers.googleRedirect);
+  router.get('/google/callback', handlers.googleCallback);
+  router.post('/complete-registration', handlers.completeRegistration);
   return router;
 };

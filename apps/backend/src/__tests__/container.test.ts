@@ -13,6 +13,9 @@ const mockEnv: Env = {
   AWS_ACCESS_KEY_ID: 'test-access-key',
   AWS_SECRET_ACCESS_KEY: 'test-secret-key',
   FRONTEND_URL: 'http://localhost:3000',
+  GOOGLE_CLIENT_ID: 'test-google-client-id',
+  GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
+  GOOGLE_REDIRECT_URI: 'http://localhost:3001/api/v1/auth/google/callback',
 };
 
 // Repos receive db as a plain parameter — an empty object is sufficient

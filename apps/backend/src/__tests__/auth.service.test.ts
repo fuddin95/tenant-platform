@@ -140,4 +140,98 @@ describe('makeAuthService', () => {
       authService.login({ email: 'nobody@example.com', password: PASS }),
     ).rejects.toThrow(UnauthorizedError);
   });
+
+  it('rejects password login for an account with a null passwordHash (Google-only account)', async () => {
+    const googleLandlord: Landlord = { ...landlord, passwordHash: null };
+    mockLandlordRepo.findByEmail.mockResolvedValue(googleLandlord);
+
+    await expect(
+      authService.login({ email: googleLandlord.email, password: PASS }),
+    ).rejects.toThrow(UnauthorizedError);
+  });
+
+  describe('resolveGoogleUser', () => {
+    let profile: { email: string; name: string; googleId: string };
+
+    beforeEach(() => {
+      profile = { email: landlord.email, name: 'Google Name', googleId: 'google-sub-1' };
+    });
+
+    it('returns a signed JWT for an existing landlord', async () => {
+      mockLandlordRepo.findByEmail.mockResolvedValue(landlord);
+
+      const result = await authService.resolveGoogleUser(profile);
+
+      expect(result).toMatchObject({
+        token: 'signed-token',
+        user: { id: landlord.id, role: 'LANDLORD' },
+      });
+      expect(mockJwt.sign).toHaveBeenCalledWith(
+        expect.objectContaining({ sub: landlord.id, role: 'LANDLORD' }),
+      );
+    });
+
+    it('returns a signed JWT for an existing tenant', async () => {
+      mockTenantRepo.findByEmail.mockResolvedValue(tenant);
+
+      const result = await authService.resolveGoogleUser({ ...profile, email: tenant.email });
+
+      expect(result).toMatchObject({ token: 'signed-token', user: { id: tenant.id, role: 'TENANT' } });
+    });
+
+    it('signals role selection is required for an unknown email, without creating any account', async () => {
+      const result = await authService.resolveGoogleUser(profile);
+
+      expect(result).toEqual({
+        requiresRoleSelection: true,
+        email: profile.email,
+        name: profile.name,
+        googleId: profile.googleId,
+      });
+      expect(mockLandlordRepo.create).not.toHaveBeenCalled();
+      expect(mockTenantRepo.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('completeRegistration', () => {
+    it('creates a landlord with a null passwordHash and returns a signed JWT', async () => {
+      mockLandlordRepo.create.mockResolvedValue({ ...landlord, passwordHash: null });
+
+      const { token, user } = await authService.completeRegistration({
+        email: landlord.email,
+        name: landlord.name,
+        role: 'LANDLORD',
+      });
+
+      expect(token).toBe('signed-token');
+      expect(user).toMatchObject({ id: landlord.id, role: 'LANDLORD' });
+      expect(mockLandlordRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: landlord.email, passwordHash: null }),
+      );
+    });
+
+    it('creates a tenant with a null passwordHash, creates a profile shell, and returns a signed JWT', async () => {
+      mockTenantRepo.create.mockResolvedValue({ ...tenant, passwordHash: null });
+
+      const { user } = await authService.completeRegistration({
+        email: tenant.email,
+        name: tenant.name,
+        role: 'TENANT',
+      });
+
+      expect(user).toMatchObject({ id: tenant.id, role: 'TENANT' });
+      expect(mockTenantRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ email: tenant.email, passwordHash: null }),
+      );
+      expect(mockProfileCreate).toHaveBeenCalledWith(tenant.id);
+    });
+
+    it('throws when the email was already registered in the meantime', async () => {
+      mockLandlordRepo.findByEmail.mockResolvedValue(landlord);
+
+      await expect(
+        authService.completeRegistration({ email: landlord.email, name: landlord.name, role: 'LANDLORD' }),
+      ).rejects.toThrow('already');
+    });
+  });
 });
