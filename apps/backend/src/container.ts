@@ -18,6 +18,7 @@ import { makeReferenceRepository } from './repositories/prisma/reference.reposit
 
 // ── Services ──────────────────────────────────────────────────────────────────
 import { makeAuthService } from './services/auth.service';
+import { makeOAuthService, makePendingRegistrationService } from './services/oauth.service';
 import { makePropertyService } from './services/property.service';
 import { makeApplicationService } from './services/application.service';
 import { makeGrantService } from './services/grant.service';
@@ -74,6 +75,14 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
 
   // ── Services ─────────────────────────────────────────────────────────────────
   const authService = makeAuthService(landlordRepo, tenantRepo, profileRepo, jwt);
+  const oauthService = makeOAuthService({
+    clientId: env.GOOGLE_CLIENT_ID,
+    clientSecret: env.GOOGLE_CLIENT_SECRET,
+    redirectUri: env.GOOGLE_REDIRECT_URI,
+  });
+  // Derives its own signing key from JWT_SECRET so a pending-registration token
+  // can never be replayed as an auth cookie (or vice versa).
+  const pendingRegistration = makePendingRegistrationService(env.JWT_SECRET);
   const propertyService = makePropertyService(propRepo, appRepo);
   const appService = makeApplicationService(appRepo, grantRepo, auditRepo, notifRepo, propRepo);
   const grantService = makeGrantService(grantRepo, auditRepo, appRepo);
@@ -98,7 +107,13 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
 
   // ── Routers ───────────────────────────────────────────────────────────────────
   const routers: { path: string; router: Router }[] = [
-    { path: '/api/v1/auth', router: makeAuthRouter(makeAuthHandlers(authService), requireAuth) },
+    {
+      path: '/api/v1/auth',
+      router: makeAuthRouter(
+        makeAuthHandlers(authService, oauthService, pendingRegistration, env.FRONTEND_URL),
+        requireAuth,
+      ),
+    },
     {
       path: '/api/v1/properties',
       router: makePropertyRouter(makePropertyHandlers(propertyService), withLandlordAuth),
