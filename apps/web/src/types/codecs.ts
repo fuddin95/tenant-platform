@@ -216,14 +216,10 @@ export type CreatedGrant = t.TypeOf<typeof CreatedGrantCodec>;
 // ── Documents ──────────────────────────────────────────────────────────
 //
 // SECURITY (Constitution Rule 2 — "raw S3 keys never reach the client"):
-// as read today, DocumentService.getUploadUrl
-// (apps/backend/src/services/document.service.ts) returns
-// `{ uploadUrl, storageKey, documentId }`, and the handler passes that
-// straight through with `res.json(result)` — the raw S3 storageKey IS
-// present on the wire for POST /documents/upload-url. This is a backend
-// bug and should be fixed at the source (the service should not return
-// storageKey at all). Until then, this codec uses `t.exact` so storageKey
-// is stripped during decode and never reaches any caller of this client.
+// POST /documents/upload-url previously returned the raw storageKey on the
+// wire; that leak was fixed backend-side in document.handlers.ts, which now
+// strips it at the HTTP boundary. `t.exact` is retained as defence in depth
+// so storageKey is dropped on decode even if the server ever regresses.
 export const DocumentUploadUrlCodec = t.exact(
   t.type({
     uploadUrl: t.string,
@@ -241,13 +237,11 @@ export type DocumentViewUrl = t.TypeOf<typeof DocumentViewUrlCodec>;
 
 // ── Profile ────────────────────────────────────────────────────────────
 //
-// SECURITY (Constitution Rule 2): GET /profile
-// (profile.repository.ts `findByTenantId`) includes full Document rows via
-// a Prisma `include`, which — like the upload-url leak above — carries the
-// raw `storageKey` field over the wire for every document in the profile.
-// This codec deliberately omits storageKey from its shape and uses
-// `t.exact` to strip it on decode, so it never reaches any caller of this
-// client. This should also be fixed backend-side (select only safe columns).
+// SECURITY (Constitution Rule 2): GET /profile returns Document rows pulled
+// by a Prisma `include`, which formerly carried the raw storageKey for every
+// document. Fixed backend-side in profile.handlers.ts, which strips the key
+// at the HTTP boundary. This codec omits storageKey from its shape and uses
+// `t.exact` as defence in depth, so it is dropped on decode regardless.
 export const ProfileDocumentCodec = t.exact(
   t.type({
     id: t.string,
