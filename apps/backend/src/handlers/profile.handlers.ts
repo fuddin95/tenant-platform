@@ -19,7 +19,15 @@ export type ProfileHandlers = {
 export const makeProfileHandlers = (service: ProfileService): ProfileHandlers => ({
   get: asyncHandler(async (req, res) => {
     const profile = await service.getOrCreate(req.user.sub);
-    res.json(profile);
+    // Constitution Rule 2: the profile includes full Document rows, which carry the
+    // raw S3 storageKey. Strip it at the HTTP boundary — schema.prisma marks this
+    // field "NEVER returned to client directly". Documents are viewed through
+    // pre-signed URLs from GET /documents/:id/url, never by key.
+    const { documents, ...rest } = profile;
+    res.json({
+      ...rest,
+      documents: documents.map(({ storageKey: _storageKey, ...doc }) => doc),
+    });
   }),
 
   addReference: asyncHandler(async (req, res) => {

@@ -112,7 +112,13 @@ describe('makeProfileService', () => {
     // current, observable behavior; see the report for why this is flagged
     // as a discrepancy against Constitution Rule 2 rather than silently
     // treated as correct.
-    it('DISCREPANCY: getOrCreate does not strip storageKey from documents before returning', async () => {
+    // The service intentionally keeps storageKey — callers such as document.service
+    // need it to build pre-signed URLs. Stripping happens at the HTTP boundary in
+    // profile.handlers.ts, matching this repo's convention (see the landlordId/id
+    // strip in 9384edf: "strip at HTTP layer, not repository layer"). The
+    // Constitution Rule 2 guarantee is asserted in profile.handlers.test.ts
+    // ("never returns the raw storageKey on documents").
+    it('keeps storageKey internally — stripping is the HTTP layer’s responsibility', async () => {
       mockProfileRepo.findByTenantId.mockResolvedValue(profileWithDocs);
 
       const result = await service.getOrCreate(TENANT_ID);
