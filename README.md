@@ -1,4 +1,4 @@
-# RentalTrust
+# Keyring
 
 > A platform where landlords manage rental applications in one place and tenants share verified documents without emailing anyone their passport.
 
@@ -174,7 +174,7 @@ rental-trust/
 
 ## Source of Truth Hierarchy
 
-1. `RentalTrust_ProductMaster.md` — product decisions, MVP scope, constitution
+1. `Keyring_ProductMaster.md` — product decisions, MVP scope, constitution
 2. `CLAUDE.md` — engineering decisions derived from the ProductMaster
 3. `packages/database/prisma/schema.prisma` — data model
 4. Linear tickets — what is being built right now

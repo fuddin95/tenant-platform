@@ -1,8 +1,8 @@
 Document 1: The Revised Platform Constitution
-Rental Trust Platform Constitution (v2.0)
+Keyring Platform Constitution (v2.0)
 
 We don’t help people find rentals. We help people prove trust when renting.
-This document defines the non-negotiable principles governing how the Rental Trust platform is designed, built, and operated. It balances tenant rights with legal reality and landlord obligations.
+This document defines the non-negotiable principles governing how the Keyring platform is designed, built, and operated. It balances tenant rights with legal reality and landlord obligations.
 
 1️⃣ Data Ownership (Non-Negotiable Rule)
 Rule: Tenants always own their data.

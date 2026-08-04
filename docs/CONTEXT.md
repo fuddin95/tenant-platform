@@ -1,4 +1,4 @@
-# RentalTrust — Agent Context Document
+# Keyring — Agent Context Document
 
 > **Last Updated:** 2026-04-25  
 > **Project Stage:** MVP Scaffold — infrastructure complete, web app initialization in progress  
@@ -8,7 +8,7 @@
 
 ## 1. Mission Statement
 
-**RentalTrust** is a rental application management platform with two sides:
+**Keyring** is a rental application management platform with two sides:
 - **Landlords** get a dashboard to create property listings, send apply links, and review applicant profiles — without chasing documents over email.
 - **Tenants** get a portable verified profile they fill once and reuse for every application, with full control over who sees it.
 
@@ -160,7 +160,7 @@ All types are in `packages/database/src/index.ts` (Prisma re-exports).
 tenant-platform/
 ├── CLAUDE.md                              # Agent context (read first!)
 ├── .cursorrules                           # Cursor-specific conventions
-├── RentalTrust_ProductMaster.md           # Product decisions (source of truth)
+├── Keyring_ProductMaster.md           # Product decisions (source of truth)
 ├── linear-structure.md                    # Linear ticket breakdown
 ├── .env.example                           # Environment variables template
 │
@@ -456,7 +456,7 @@ All are mandatory. Missing any will fail startup.
 
 ## 15. Source of Truth Hierarchy
 
-1. **RentalTrust_ProductMaster.md** — product decisions, MVP scope, constitution
+1. **Keyring_ProductMaster.md** — product decisions, MVP scope, constitution
 2. **CLAUDE.md** — engineering decisions derived from ProductMaster
 3. **packages/database/prisma/schema.prisma** — data model
 4. **Linear tickets** — what is being built right now

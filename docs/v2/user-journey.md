@@ -1,6 +1,6 @@
 
 
-Here is a drafted User Journey based on the real-world feedback from the Facebook groups. This narrative contrasts the "Old Way" (chaos, fear, screenshots) with the "Rental Trust Way" (security, verified facts, control).
+Here is a drafted User Journey based on the real-world feedback from the Facebook groups. This narrative contrasts the "Old Way" (chaos, fear, screenshots) with the "Keyring Way" (security, verified facts, control).
 
 ### The User Journey: "The Safe Rental"
 
@@ -10,7 +10,7 @@ Here is a drafted User Journey based on the real-world feedback from the Faceboo
 
 ---
 
-### Phase 1: The Inquiry (Before Rental Trust)
+### Phase 1: The Inquiry (Before Keyring)
 
 **The Old Way (Current Reality):**
 *   **Sam** posts an ad on Facebook Marketplace.
@@ -21,17 +21,17 @@ Here is a drafted User Journey based on the real-world feedback from the Faceboo
 
 ---
 
-### Phase 2: The Setup (Rental Trust Implementation)
+### Phase 2: The Setup (Keyring Implementation)
 
 **1. Alex (Tenant) Sets Up the "Vault":**
-*   Alex downloads **Rental Trust**.
+*   Alex downloads **Keyring**.
 *   Alex scans Passport & ID once.
 *   Alex uploads Credit Report.
 *   **System Action:** The platform verifies the ID (checking liveness and document authenticity).
 *   **Constitution Rule:** *Data Ownership.* These documents live in Alex's encrypted vault, not on a landlord's server.
 
 **2. Sam (Landlord) Sets Up the "Criteria":**
-*   Sam signs up for **Rental Trust**.
+*   Sam signs up for **Keyring**.
 *   Sam verifies his identity (Property Title check).
 *   Sam sets his viewing requirements: *"Must show Verified Identity + Income > 3x Rent."*
 
@@ -39,8 +39,8 @@ Here is a drafted User Journey based on the real-world feedback from the Faceboo
 
 ### Phase 3: The Viewing (The "Temporary Handshake")
 
-**The New Way (With Rental Trust):**
-*   **Alex** messages Sam: *"I’m interested in the unit. Here is my Rental Trust Profile link."*
+**The New Way (With Keyring):**
+*   **Alex** messages Sam: *"I’m interested in the unit. Here is my Keyring Profile link."*
 *   **Sam** clicks the link. It opens a secure window.
 *   **The "Share" Event:** Alex's app asks: *"Sam wants to view your Identity Profile. Grant Access?"*
 *   **Alex selects:** *"Grant Access for 24 hours (Viewing Only)."*
@@ -61,9 +61,9 @@ Here is a drafted User Journey based on the real-world feedback from the Faceboo
 *   **Alex** screenshots his e-transfers (blurring out balance) or sends a PDF of his statement.
 *   **Sam** thinks: *"Are these photoshopped? Did he just edit the numbers? Did he borrow money from a friend to make the balance look good?"*
 
-**The New Way (With Rental Trust):**
+**The New Way (With Keyring):**
 *   Alex finds a unit he loves (Landlord: Sarah).
-*   Alex grants **"Full Application Access"** to Sarah via Rental Trust.
+*   Alex grants **"Full Application Access"** to Sarah via Keyring.
 *   **The "Facts Only" View:** Sarah sees:
     *   **Identity:** Verified (Green Checkmark).
     *   **Rental History:** *"Previous Address: 123 Main St. Rent: $1,800. Status: Paid On-Time for 12/12 months (Verified by Bank Link)."*
@@ -81,7 +81,7 @@ Here is a drafted User Journey based on the real-world feedback from the Faceboo
 *   Sarah keeps the PDF in a folder called "Leases" on her Google Drive.
 *   **Risk:** If Alex revokes his email account later or if Sarah gets hacked, the lease is messy.
 
-**The New Way (With Rental Trust):**
+**The New Way (With Keyring):**
 *   Sarah generates a **Province-Compliant Lease** inside the app.
 *   Both parties digitally sign.
 *   **The "Legal Exception":** The system instantly generates a watermarked **"Static Legal Record"** (PDF).
@@ -96,15 +96,15 @@ Here is a drafted User Journey based on the real-world feedback from the Faceboo
 *   Rent is due on the 1st.
 *   Alex pays via Interac e-Transfer directly to Sarah.
 *   Sarah uploads a "Receipt" or the app connects to the bank to confirm receipt.
-*   **Platform Action:** Rental Trust appends a record: *"Oct 1: Rent Paid - On Time."*
+*   **Platform Action:** Keyring appends a record: *"Oct 1: Rent Paid - On Time."*
 *   **Future Value:** When Alex moves out in 2 years, he has a 2-year unbroken chain of "Paid On Time" records.
-*   **Next Landlord:** Alex doesn't need to beg for a reference. He just shows his **Rental Trust Ledger**.
+*   **Next Landlord:** Alex doesn't need to beg for a reference. He just shows his **Keyring Ledger**.
 
 ---
 
 ### Summary: Why This Wins
 
-| Feedback Point | Rental Trust Solution |
+| Feedback Point | Keyring Solution |
 | :--- | :--- |
 | *"I hate emailing IDs to strangers"* | **View-Only Access:** Landlord sees it, can't keep it. Access is revoked instantly. |
 | *"Screenshots are easy to fake"* | **Verified Ledger:** History comes from bank/payroll APIs, not from the tenant's phone. |

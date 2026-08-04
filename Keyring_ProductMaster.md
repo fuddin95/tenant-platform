@@ -1,4 +1,4 @@
-# Rental Trust — Product Master Document
+# Keyring — Product Master Document
 ### Version 1.0 | MVP Scope Locked
 
 > **One sentence:** A platform where landlords manage rental applications in one place and tenants share verified documents without emailing anyone their passport.
@@ -23,7 +23,7 @@
 
 ## 1. What We Are Building
 
-Rental Trust is a **rental application management platform** with two sides:
+Keyring is a **rental application management platform** with two sides:
 
 - **Landlords and independent agents** get a dashboard to create property listings, send apply links, and review applicant profile cards in one aggregated view — without chasing documents over email.
 - **Tenants** get a portable verified profile they fill once and use for every rental application, with full control over who sees it and the ability to revoke access at any time.

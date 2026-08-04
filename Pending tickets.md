@@ -490,3 +490,98 @@ Three questions must be answered in writing first:
 
 That the old UI displayed it is **not** a justification — it read straight from
 Prisma with no consent check at all.
+
+---
+
+## Phase K — Design-file alignment (opened 2026-08-03)
+
+The UI was built before the design files landed and never matched them. The
+Claude Design project `tenant-platform` was re-imported and verified identical
+to the local `design-files/` copy (same file list, same content), so the local
+files are the working reference.
+
+### Decisions taken by Fahad, 2026-08-03
+
+**Brand: Keyring.** The designs are branded Keyring throughout; the docs said
+RentalTrust. The designs win. Docs, metadata and UI copy renamed.
+`RentalTrust_ProductMaster.md` → `Keyring_ProductMaster.md`.
+
+> **The `@rental-trust/*` npm package names are deliberately NOT renamed.**
+> They appear in every cross-package import in the monorepo, and renaming them
+> is a mechanical change with a large blast radius and no user-visible benefit.
+> Worth doing as its own isolated ticket, not folded into UI work.
+
+**PII moves to its own table** (TICKET-037). `email` / `name` / `phone` / `city`
+come off `Tenant` and `Landlord` into a dedicated `PersonalInfo` table keyed by
+`(subjectId, subjectType)`. One gated, auditable place for every piece of PII.
+This is what unblocks TICKET-036.
+
+**Onboarding is rebuilt as profile completion** (TICKET-042), not ID
+verification. The design's five steps are choose-ID / capture / liveness selfie
+/ verifying / verified — all TICKET-031 scope, still out. The visual shell is
+kept; the steps become real MVP facts: details, documents, references, done.
+
+### Tickets
+
+| # | Scope | Status |
+|---|-------|--------|
+| TICKET-037 | PII isolation table | IN PROGRESS |
+| TICKET-038 | Design system foundation | **DONE** (PR #42) |
+| TICKET-039 | App shell + layout | IN PROGRESS |
+| TICKET-040 | Landing page | IN PROGRESS |
+| TICKET-041 | Auth screens | IN PROGRESS |
+| TICKET-042 | Onboarding as profile completion | IN PROGRESS |
+| TICKET-043 | Tenant vault | IN PROGRESS |
+| TICKET-044 | Share sheet | IN PROGRESS |
+| TICKET-045 | Landlord property screens | IN PROGRESS |
+| TICKET-046 | Landlord view + public token view | IN PROGRESS |
+| TICKET-047 | Rebrand to Keyring | IN PROGRESS |
+
+### TICKET-038 — Design system foundation (DONE, PR #42)
+
+`globals.css` held 18 of the design system's ~180 classes, hand-copied. The
+whole of `design-files/styles.css` is now ported (2039 lines → 166 top-level
+classes) as a **mechanical translation**: the design's semantic token names
+rewritten into the app's vocabulary, the design's values kept. Every custom
+property reference in the result was verified to resolve to a token the app
+defines — an undefined custom property fails silently, and that is how
+invisible text ships.
+
+Three defects surfaced during the port:
+
+- **`.glass` was dead in the design file itself.** Its selector list read
+  `.glass, %glass`; `%glass` is a Sass placeholder, and a single invalid
+  selector voids the entire rule. The design system's most-used surface class
+  did nothing at all.
+- **The webfonts were a coin flip.** `:root` declared `--font-serif/-sans/-mono`
+  as empty strings while `next/font` also defines them on `<html>`. Identical
+  specificity, so the winner depended on stylesheet insertion order — and the
+  losing case dropped the webfonts entirely. `:root` no longer declares them.
+- **`<html>` carried `bg-[var(--bg-1)]`.** `--bg-1` is deliberately
+  `transparent` so the liquid layer bleeds through non-glass surfaces; that
+  class outranks `html { background: var(--surface-1) }` and would have painted
+  the page base transparent.
+
+Dark mode is declared twice on purpose — see the comment in `globals.css`. The
+design only supports the explicit `[data-theme="dark"]` attribute, which the
+inline script sets before paint, but that script is client-side and the
+server-rendered first frame has no attribute at all.
+
+`Badge` was retargeted onto the design's `.pill` family rather than adding a
+competing `Pill` component. `.pill-danger` is an app extension: the design has
+no danger variant because nothing in the designs is ever in a failed state, and
+revoked access needs one.
+
+### Standing constraint for every screen ticket
+
+**The designs depict more than the product can observe.** Every vault tile,
+every landlord fact panel and the whole landing hero advertise Stripe Identity,
+Plaid and Equifax verification. There is no verification provider (TICKET-031,
+out of scope) and `Document` has no `verified` / `source` / `verifiedAt` column
+(TICKET-030, deferred precisely because nothing could legitimately set them).
+
+Rule 5 (facts only, no interpretation) and Rule 9 (mandatory source
+attribution) both forbid asserting a fact the platform did not observe. Screens
+keep the designs' visual structure and bind it to facts that are real:
+uploaded / not uploaded, `uploadedAt`, `completionPercent`, and a grant's
+`expiresAt` / `revokedAt`.

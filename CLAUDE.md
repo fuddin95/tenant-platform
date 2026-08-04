@@ -1,8 +1,8 @@
-# CLAUDE.md — RentalTrust Agent Context
+# CLAUDE.md — Keyring Agent Context
 
 > **Read this before writing a single line of code.**
 > This file is the source of truth for all AI coding agents (Cursor, Claude Code).
-> Every decision here traces back to `RentalTrust_ProductMaster.md`.
+> Every decision here traces back to `Keyring_ProductMaster.md`.
 >
 > **Frontend architecture, component rules, and testing standards → `docs/FRONTEND_ENGINEERING.md`**
 > Read it before creating any component, hook, container, or view.

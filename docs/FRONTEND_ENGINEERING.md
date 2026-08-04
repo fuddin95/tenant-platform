@@ -1,4 +1,4 @@
-# Frontend Engineering Guide — Keyring / RentalTrust
+# Frontend Engineering Guide — Keyring
 
 > Read this before writing or reviewing any frontend code.
 > This is the authoritative standard for architecture, component design, testing, and code quality.

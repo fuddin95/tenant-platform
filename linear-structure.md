@@ -1,4 +1,4 @@
-# RentalTrust — Linear Ticket Structure
+# Keyring — Linear Ticket Structure
 > Import this into your Linear workspace. Each Epic maps directly to a ProductMaster section.
 > Ticket IDs will be assigned by Linear. Use `LIN-XXX` format in branch names and PR titles.
 
@@ -6,7 +6,7 @@
 
 ## How to Set Up Linear
 
-1. Create a new **Team**: `RentalTrust`
+1. Create a new **Team**: `Keyring`
 2. Create a new **Project**: `MVP v1`
 3. Create the Epics below (use Linear's "Epic" feature or label `epic`)
 4. Create tickets under each Epic — copy the acceptance criteria directly

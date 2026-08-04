@@ -1,8 +1,8 @@
 Document 2: Business Plan Context & Strategy
-Rental Trust — Strategic Business Context
+Keyring — Strategic Business Context
 
 1. Executive Summary
-Rental Trust is a neutral "Trust Infrastructure" layer for the Canadian rental market. Unlike marketplaces (e.g., Zillow, Realtor.ca) that facilitate discovery, Rental Trust facilitates the execution and verification of the rental lifecycle. By creating a portable, tenant-owned ledger of rental history, we solve the twin problems of rental fraud (for tenants) and unverifiable risk (for landlords).
+Keyring is a neutral "Trust Infrastructure" layer for the Canadian rental market. Unlike marketplaces (e.g., Zillow, Realtor.ca) that facilitate discovery, Keyring facilitates the execution and verification of the rental lifecycle. By creating a portable, tenant-owned ledger of rental history, we solve the twin problems of rental fraud (for tenants) and unverifiable risk (for landlords).
 
 2. Market Problem & Opportunity
 The Scam Epidemic: In Toronto and Vancouver, rental scams involving fake listings and identity theft are rampant. Tenants have no way to verify if a landlord actually owns the property.
@@ -18,7 +18,7 @@ Phase 1: The "Anti-Scam" Wedge (MVP)
 
 Core Feature: Landlord Identity Verification.
 Landlords pay a small fee or undergo a rigorous check to prove they own the property (Title Deed matching).
-Value Prop: "This listing is Verified by Rental Trust."
+Value Prop: "This listing is Verified by Keyring."
 Core Feature: Tenant Secure Vault.
 Tenants upload ID/Credit once.
 Revenue: Freemium for Tenants (Free storage), Fee for Landlords (Verification badge).
@@ -32,7 +32,7 @@ Revenue: SaaS subscription per unit for Property Managers; Transaction fee for i
 Phase 3: The "Portable Reputation" (The Moat)
 
 Core Feature: Automated Rental History.
-Because the lease was signed on Rental Trust, we can now record payment events (if integrated with rent payment) or manual "attestations" of on-time rent.
+Because the lease was signed on Keyring, we can now record payment events (if integrated with rent payment) or manual "attestations" of on-time rent.
 Tenants take this "Verified History" to their next rental application.
 Revenue: API access fees for large property management companies to pull verified tenant histories.
 5. Monetization Philosophy
@@ -57,5 +57,5 @@ Mitigation: The "Static Legal Record" feature in the Constitution. We create a s
 7. Long-Term Vision
 To become the "Operating System" for Canadian Renting.
 
-Tenants arrive in Canada, open a Rental Trust account, and build a reputation from their first basement apartment to their luxury condo.
-Landlords stop asking for "Credit Scores" (which are archaic) and start asking for "Rental Trust Verified History."
+Tenants arrive in Canada, open a Keyring account, and build a reputation from their first basement apartment to their luxury condo.
+Landlords stop asking for "Credit Scores" (which are archaic) and start asking for "Keyring Verified History."
