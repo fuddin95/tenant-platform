@@ -39,9 +39,17 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'RentalTrust',
+  title: 'Keyring',
   description: 'Rental application management — no email chasing.',
 };
+
+/**
+ * No background utility on <html>. `--bg-1` is deliberately `transparent` so
+ * the liquid layer shows through everything not explicitly glass-styled; the
+ * opaque page base is `html { background: var(--surface-1) }` in globals.css.
+ * A `bg-[var(--bg-1)]` class outranks that element selector and would paint
+ * the whole page transparent.
+ */
 
 // Runs before React hydration to apply stored theme and prevent flash
 const themeInitScript = `(function(){var t=localStorage.getItem('theme');if(t){document.documentElement.dataset.theme=t;}else if(window.matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.dataset.theme='dark';}})();`;
@@ -49,7 +57,7 @@ const themeInitScript = `(function(){var t=localStorage.getItem('theme');if(t){d
 const RootLayout = ({ children }: { readonly children: React.ReactNode }) => (
   <html
     lang="en"
-    className={`${instrumentSerif.variable} ${interTight.variable} ${jetbrainsMono.variable} bg-[var(--bg-1)]`}
+    className={`${instrumentSerif.variable} ${interTight.variable} ${jetbrainsMono.variable}`}
   >
     <head>
       {/* Theme init must run synchronously before paint */}
@@ -63,16 +71,12 @@ const RootLayout = ({ children }: { readonly children: React.ReactNode }) => (
         <span className="blob blob-c" />
         <span className="blob blob-d" />
         <span className="blob blob-e" />
-        <div className="grain" />
+        <span className="grain-noise" />
       </div>
 
       {/* SVG filter defs for liquid refraction effect (TEN-80) */}
-      <svg
-        className="liquid-defs"
-        aria-hidden="true"
-        focusable="false"
-        style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}
-      >
+      {/* .liquid-defs is styled in globals.css — no inline style needed */}
+      <svg className="liquid-defs" aria-hidden="true" focusable="false">
         <defs>
           <filter id="liquid-refract" x="-12%" y="-12%" width="124%" height="124%">
             <feTurbulence
