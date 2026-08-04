@@ -1,5 +1,3 @@
-import { signIn } from '@/lib/auth';
-
 const ERROR_MESSAGES: Record<string, string> = {
   SessionExpired: 'Your session expired. Please try again.',
   SetupFailed: 'Account setup failed. Please try again.',
@@ -9,6 +7,21 @@ const ERROR_MESSAGES: Record<string, string> = {
 type Props = {
   readonly searchParams: Promise<{ readonly error?: string }>;
 };
+
+/**
+ * Resolves the backend's Google OAuth entrypoint. This MUST be
+ * NEXT_PUBLIC_API_URL (the browser-visible backend origin), never the
+ * server-only API_URL: the browser itself navigates here (a top-level GET,
+ * not a fetch — OAuth consent screens require a real navigation), so the
+ * URL has to be reachable from the browser, not just from this server.
+ */
+function googleSignInUrl(): string {
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+  if (!apiUrl) {
+    throw new Error('Missing API base URL: set NEXT_PUBLIC_API_URL.');
+  }
+  return `${apiUrl.replace(/\/+$/, '')}/api/v1/auth/google`;
+}
 
 export default async function SignInPage({ searchParams }: Props) {
   const { error: errorKey } = await searchParams;
@@ -33,12 +46,13 @@ export default async function SignInPage({ searchParams }: Props) {
             </div>
           )}
 
-          <form
-            action={async () => {
-              'use server';
-              await signIn('google');
-            }}
-          >
+          {/*
+            Plain HTML navigation — no fetch, no Server Action. Google's
+            consent screen requires a real top-level redirect; the browser
+            GETs the backend URL directly and the backend takes it from
+            there (redirect to Google, then to its own /google/callback).
+          */}
+          <form action={googleSignInUrl()} method="GET">
             <button
               type="submit"
               className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-border-1 rounded-lg bg-surface-1 hover:bg-bg-2 transition-colors duration-150 text-sm font-medium text-fg-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2"
