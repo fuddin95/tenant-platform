@@ -6,22 +6,22 @@ export type AppShellProps = {
 };
 
 /**
- * AppShell — the `.app-shell` grid (sidebar + main) that the vault and
- * landlord dashboard designs use. Composes `Sidebar` with a `.main` content
- * region.
+ * AppShell — the `.app-shell` grid (sidebar + main content region) that the
+ * vault and landlord dashboard designs are built on. Used by both route-group
+ * layouts.
  *
- * Not wired into app/(tenant)/layout.tsx or app/(landlord)/layout.tsx yet —
- * those route-group layouts belong to other agents working concurrently
- * (see TICKET-039 scope fence). app/(landlord)/layout.tsx currently renders
- * `<Sidebar />` directly inside its own flex wrapper rather than this
- * component; swapping it to `<AppShell>` is a one-line follow-up for
- * whoever owns that file.
+ * It deliberately does NOT render the `<main className="main">` element
+ * itself. Each view already owns its own main region, because the width and
+ * padding differ per screen (`NewPropertyContainer` caps at 640px, the vault
+ * runs full-bleed). Emitting one here too would nest `<main>` inside `<main>`
+ * — invalid HTML, two competing landmarks, and the `.main` padding applied
+ * twice. Children supply the element; this supplies the grid.
  */
 export function AppShell({ children }: AppShellProps) {
   return (
     <div className="app-shell">
       <Sidebar />
-      <main className="main">{children}</main>
+      {children}
     </div>
   );
 }
