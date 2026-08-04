@@ -96,5 +96,11 @@ export async function selectRole(role: 'LANDLORD' | 'TENANT'): Promise<never> {
 
   relayTokenCookie(response);
 
-  redirect(parsed.data === 'LANDLORD' ? '/dashboard' : '/profile');
+  // completeRegistration only ever runs for a brand-new account (see the
+  // docstring above — it finishes a *registration*, not a login), so a new
+  // TENANT here has nothing in their vault yet. Send them to /onboarding
+  // (Profile/Document/TenantReference setup — TICKET-042) instead of
+  // straight to /profile, matching the email+password sign-up path in
+  // lib/actions/auth.ts's signUpAction.
+  redirect(parsed.data === 'LANDLORD' ? '/dashboard' : '/onboarding');
 }
