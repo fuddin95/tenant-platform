@@ -80,7 +80,9 @@ export function VaultDashboardView({
   );
 
   return (
-    <div className="main">
+    // <main>, not <div>: this is the page's main landmark now that AppShell
+    // supplies only the grid. `.main` carries the styling either way.
+    <main className="main">
       <div className="banner">
         <span
           style={{
@@ -175,6 +177,6 @@ export function VaultDashboardView({
         </div>
         <GrantManager applications={applicationData} uploadedDocTypes={uploadedDocTypes} />
       </div>
-    </div>
+    </main>
   );
 }

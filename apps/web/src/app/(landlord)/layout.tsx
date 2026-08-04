@@ -1,10 +1,7 @@
-import Sidebar from '@/components/layout/Sidebar';
+import { AppShell } from '@/components/layout/AppShell';
 
 const LandlordLayout = ({ children }: { readonly children: React.ReactNode }) => (
-  <div className="flex min-h-screen">
-    <Sidebar />
-    {children}
-  </div>
+  <AppShell>{children}</AppShell>
 );
 
 export default LandlordLayout;
