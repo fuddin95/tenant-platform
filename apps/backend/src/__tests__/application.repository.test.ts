@@ -16,28 +16,45 @@ const mockDb = {
   property: {
     findUnique: jest.fn(),
   },
+  personalInfo: {
+    findMany: jest.fn(),
+  },
 } as unknown as PrismaClient;
 
 const repo = makeApplicationRepository(mockDb);
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  // findByTenant/findByProperty/findByLandlord all join display names
+  // through PersonalInfo now (TICKET-037) — default every test to an empty
+  // result so tests that don't care about names don't have to mock it
+  // explicitly (individual tests below override this where the name matters).
+  (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([]);
+});
 
 describe('makeApplicationRepository', () => {
   describe('findByTenant', () => {
-    it('returns ApplicationSummary with ACTIVE grantStatus', async () => {
+    it('returns ApplicationSummary with ACTIVE grantStatus, joining landlordName through PersonalInfo', async () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-1',
           property: {
             address: '100 King St W',
             unitNumber: '2501',
-            landlord: { name: 'Dev Landlord' },
+            landlordId: 'l1',
           },
           accessGrants: [{ revokedAt: null, expiresAt: future }],
           submittedAt: now,
         },
       ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 'l1', name: 'Dev Landlord' },
+      ]);
       const result = await repo.findByTenant('t1');
+      expect(mockDb.personalInfo.findMany).toHaveBeenCalledWith({
+        where: { subjectId: { in: ['l1'] } },
+        select: { subjectId: true, name: true },
+      });
       expect(result[0].grantStatus).toBe('ACTIVE');
       expect(result[0].propertyAddress).toBe('100 King St W, Unit 2501');
       expect(result[0].landlordName).toBe('Dev Landlord');
@@ -47,11 +64,12 @@ describe('makeApplicationRepository', () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-2',
-          property: { address: '1 Bay St', unitNumber: null, landlord: { name: 'L' } },
+          property: { address: '1 Bay St', unitNumber: null, landlordId: 'l2' },
           accessGrants: [{ revokedAt: now, expiresAt: future }],
           submittedAt: now,
         },
       ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([{ subjectId: 'l2', name: 'L' }]);
       const [result] = await repo.findByTenant('t1');
       expect(result.grantStatus).toBe('REVOKED');
     });
@@ -60,26 +78,40 @@ describe('makeApplicationRepository', () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-3',
-          property: { address: '2 Front St', unitNumber: null, landlord: { name: 'L' } },
+          property: { address: '2 Front St', unitNumber: null, landlordId: 'l3' },
           accessGrants: [{ revokedAt: null, expiresAt: past }],
           submittedAt: now,
         },
       ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([{ subjectId: 'l3', name: 'L' }]);
       const [result] = await repo.findByTenant('t1');
       expect(result.grantStatus).toBe('EXPIRED');
+    });
+
+    it('throws when a property has no matching PersonalInfo row (data integrity violation)', async () => {
+      (mockDb.application.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'app-4',
+          property: { address: '3 Queen St', unitNumber: null, landlordId: 'l4' },
+          accessGrants: [],
+          submittedAt: now,
+        },
+      ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([]);
+      await expect(repo.findByTenant('t1')).rejects.toThrow('PersonalInfo missing for subject');
     });
   });
 
   describe('findByProperty', () => {
-    it('computes missingDocs from requiredDocs vs active tenant documents', async () => {
+    it('computes missingDocs from requiredDocs vs active tenant documents, joining tenantName through PersonalInfo', async () => {
       (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
         requiredDocs: ['GOVERNMENT_ID', 'PROOF_OF_INCOME'],
       });
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-1',
+          tenantId: 't1',
           tenant: {
-            name: 'Test Tenant',
             profile: {
               completionPercent: 50,
               documents: [{ type: 'GOVERNMENT_ID' }],
@@ -89,7 +121,15 @@ describe('makeApplicationRepository', () => {
           status: 'PENDING',
         },
       ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 't1', name: 'Test Tenant' },
+      ]);
       const result = await repo.findByProperty('prop-1');
+      expect(mockDb.personalInfo.findMany).toHaveBeenCalledWith({
+        where: { subjectId: { in: ['t1'] } },
+        select: { subjectId: true, name: true },
+      });
+      expect(result[0].tenantName).toBe('Test Tenant');
       expect(result[0].missingDocs).toEqual(['PROOF_OF_INCOME']);
       expect(result[0].profileCompletion).toBe(50);
     });
@@ -101,13 +141,16 @@ describe('makeApplicationRepository', () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-1',
+          tenantId: 't1',
           tenant: {
-            name: 'Test Tenant',
             profile: { completionPercent: 100, documents: [{ type: 'GOVERNMENT_ID' }] },
           },
           submittedAt: now,
           status: 'PENDING',
         },
+      ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 't1', name: 'Test Tenant' },
       ]);
       const [result] = await repo.findByProperty('prop-1');
       expect(result.missingDocs).toHaveLength(0);
@@ -128,18 +171,24 @@ describe('makeApplicationRepository', () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-1',
+          tenantId: 't1',
           property: { id: 'prop-1', address: '1 Bay St', unitNumber: null, city: 'Toronto', requiredDocs: ['GOVERNMENT_ID'] },
-          tenant: { name: 'Tenant One', profile: { completionPercent: 50, documents: [] } },
+          tenant: { profile: { completionPercent: 50, documents: [] } },
           submittedAt: now,
           status: 'PENDING',
         },
         {
           id: 'app-2',
+          tenantId: 't2',
           property: { id: 'prop-2', address: '2 Front St', unitNumber: '301', city: 'Toronto', requiredDocs: [] },
-          tenant: { name: 'Tenant Two', profile: null },
+          tenant: { profile: null },
           submittedAt: now,
           status: 'PENDING',
         },
+      ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 't1', name: 'Tenant One' },
+        { subjectId: 't2', name: 'Tenant Two' },
       ]);
 
       const result = await repo.findByLandlord('landlord-1');
@@ -148,15 +197,19 @@ describe('makeApplicationRepository', () => {
       expect(result).toHaveLength(2);
     });
 
-    it('carries propertyId, propertyAddress (with unit folded in), and propertyCity on each card', async () => {
+    it('carries propertyId, propertyAddress (with unit folded in), propertyCity, and tenantName on each card', async () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-1',
+          tenantId: 't1',
           property: { id: 'prop-1', address: '1 Bay St', unitNumber: '301', city: 'Toronto', requiredDocs: ['GOVERNMENT_ID'] },
-          tenant: { name: 'Tenant One', profile: { completionPercent: 50, documents: [{ type: 'GOVERNMENT_ID' }] } },
+          tenant: { profile: { completionPercent: 50, documents: [{ type: 'GOVERNMENT_ID' }] } },
           submittedAt: now,
           status: 'PENDING',
         },
+      ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 't1', name: 'Tenant One' },
       ]);
 
       const [result] = await repo.findByLandlord('landlord-1');
@@ -164,6 +217,7 @@ describe('makeApplicationRepository', () => {
       expect(result.propertyId).toBe('prop-1');
       expect(result.propertyAddress).toBe('1 Bay St, Unit 301');
       expect(result.propertyCity).toBe('Toronto');
+      expect(result.tenantName).toBe('Tenant One');
       expect(result.missingDocs).toHaveLength(0);
     });
 
@@ -171,18 +225,24 @@ describe('makeApplicationRepository', () => {
       (mockDb.application.findMany as jest.Mock).mockResolvedValue([
         {
           id: 'app-1',
+          tenantId: 't1',
           property: { id: 'prop-1', address: '1 Bay St', unitNumber: null, city: 'Toronto', requiredDocs: ['GOVERNMENT_ID', 'PROOF_OF_INCOME'] },
-          tenant: { name: 'Tenant One', profile: { completionPercent: 50, documents: [{ type: 'GOVERNMENT_ID' }] } },
+          tenant: { profile: { completionPercent: 50, documents: [{ type: 'GOVERNMENT_ID' }] } },
           submittedAt: now,
           status: 'PENDING',
         },
         {
           id: 'app-2',
+          tenantId: 't2',
           property: { id: 'prop-2', address: '2 Front St', unitNumber: null, city: 'Toronto', requiredDocs: ['CREDIT_REPORT'] },
-          tenant: { name: 'Tenant Two', profile: { completionPercent: 100, documents: [{ type: 'CREDIT_REPORT' }] } },
+          tenant: { profile: { completionPercent: 100, documents: [{ type: 'CREDIT_REPORT' }] } },
           submittedAt: now,
           status: 'PENDING',
         },
+      ]);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 't1', name: 'Tenant One' },
+        { subjectId: 't2', name: 'Tenant Two' },
       ]);
 
       const result = await repo.findByLandlord('landlord-1');

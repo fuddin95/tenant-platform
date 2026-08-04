@@ -1,11 +1,10 @@
 import bcrypt from 'bcryptjs';
 import { makeAuthService } from '../services/auth.service';
 import { UnauthorizedError } from '../types/errors';
-import type { ILandlordRepository } from '../repositories/interfaces/ILandlordRepository';
-import type { ITenantRepository } from '../repositories/interfaces/ITenantRepository';
+import type { ILandlordRepository, LandlordWithPersonalInfo } from '../repositories/interfaces/ILandlordRepository';
+import type { ITenantRepository, TenantWithPersonalInfo } from '../repositories/interfaces/ITenantRepository';
 import type { IProfileRepository } from '../repositories/interfaces/IProfileRepository';
 import type { JwtService } from '../utils/jwt';
-import type { Landlord, Tenant } from '@rental-trust/database';
 
 describe('makeAuthService', () => {
   const PASS = 'secret123';
@@ -14,8 +13,11 @@ describe('makeAuthService', () => {
   let mockTenantRepo: jest.Mocked<ITenantRepository>;
   let mockJwt: jest.Mocked<JwtService>;
   const mockProfileCreate = jest.fn();
-  let landlord: Landlord;
-  let tenant: Tenant;
+  // Fixtures shaped like the repository's join output (Landlord/Tenant row
+  // merged with PersonalInfo) — email/name no longer live on the Prisma
+  // Landlord/Tenant models themselves (TICKET-037), only on this joined type.
+  let landlord: LandlordWithPersonalInfo;
+  let tenant: TenantWithPersonalInfo;
 
   beforeAll(async () => {
     const passwordHash = await bcrypt.hash(PASS, 12);
@@ -142,7 +144,7 @@ describe('makeAuthService', () => {
   });
 
   it('rejects password login for an account with a null passwordHash (Google-only account)', async () => {
-    const googleLandlord: Landlord = { ...landlord, passwordHash: null };
+    const googleLandlord: LandlordWithPersonalInfo = { ...landlord, passwordHash: null };
     mockLandlordRepo.findByEmail.mockResolvedValue(googleLandlord);
 
     await expect(

@@ -5,6 +5,7 @@ import type {
   GrantWithContext,
   GrantSummary,
 } from '../interfaces/IGrantRepository';
+import { fetchNamesBySubjectIds, requireName } from './personalInfo.helpers';
 
 const computeStatus = (grant: {
   revokedAt: Date | null;
@@ -21,16 +22,20 @@ export const makeGrantRepository = (db: PrismaClient): IGrantRepository => ({
       where: { application: { tenantId } },
       include: {
         application: {
-          include: {
-            property: { include: { landlord: { select: { name: true } } } },
-          },
+          include: { property: true },
         },
       },
     });
+    // Landlord names live in PersonalInfo (TICKET-037), joined here via
+    // property.landlordId rather than a nested `landlord` include.
+    const landlordNames = await fetchNamesBySubjectIds(
+      db,
+      grants.map((g) => g.application.property.landlordId),
+    );
     return grants.map((g) => ({
       id: g.id,
       applicationId: g.applicationId,
-      landlordName: g.application.property.landlord.name,
+      landlordName: requireName(landlordNames, g.application.property.landlordId),
       propertyAddress: g.application.property.address,
       grantedAt: g.grantedAt,
       expiresAt: g.expiresAt,

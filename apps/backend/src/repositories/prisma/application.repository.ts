@@ -6,6 +6,7 @@ import type {
   ApplicationCard,
   LandlordApplicationCard,
 } from '../interfaces/IApplicationRepository';
+import { fetchNamesBySubjectIds, requireName } from './personalInfo.helpers';
 
 const computeGrantStatus = (grant: {
   revokedAt: Date | null;
@@ -26,6 +27,10 @@ const computeMissingDocs = (
 
 // Shared `include` for pulling the data an ApplicationCard is built from —
 // used by both findByProperty and findByLandlord so the two stay in sync.
+// Tenant's display name is no longer on the Tenant row itself (TICKET-037 —
+// PII moved to PersonalInfo), so this only pulls the profile/documents data;
+// names are joined in afterwards via fetchNamesBySubjectIds, keyed off
+// Application.tenantId which is already on hand without an include.
 const cardTenantInclude = {
   tenant: {
     include: {
@@ -43,16 +48,22 @@ export const makeApplicationRepository = (db: PrismaClient): IApplicationReposit
     const apps = await db.application.findMany({
       where: { tenantId },
       include: {
-        property: { include: { landlord: { select: { name: true } } } },
+        property: true,
         accessGrants: { orderBy: { grantedAt: 'desc' }, take: 1 },
       },
     });
+    // Landlord names live in PersonalInfo (TICKET-037), joined here via
+    // property.landlordId rather than a nested `landlord` include.
+    const landlordNames = await fetchNamesBySubjectIds(
+      db,
+      apps.map((app) => app.property.landlordId),
+    );
     return apps.map((app) => {
       const grant = app.accessGrants[0];
       return {
         id: app.id,
         propertyAddress: formatAddress(app.property.address, app.property.unitNumber),
-        landlordName: app.property.landlord.name,
+        landlordName: requireName(landlordNames, app.property.landlordId),
         submittedAt: app.submittedAt,
         grantStatus: grant ? computeGrantStatus(grant) : 'EXPIRED',
       };
@@ -72,12 +83,18 @@ export const makeApplicationRepository = (db: PrismaClient): IApplicationReposit
       where: { propertyId },
       include: cardTenantInclude,
     });
+    // Tenant names live in PersonalInfo (TICKET-037), joined here via
+    // Application.tenantId rather than a nested `tenant.name` selection.
+    const tenantNames = await fetchNamesBySubjectIds(
+      db,
+      apps.map((app) => app.tenantId),
+    );
 
     return apps.map((app) => {
       const activeDocs = (app.tenant.profile?.documents ?? []).map((d) => d.type);
       return {
         id: app.id,
-        tenantName: app.tenant.name,
+        tenantName: requireName(tenantNames, app.tenantId),
         submittedAt: app.submittedAt,
         status: app.status,
         profileCompletion: app.tenant.profile?.completionPercent ?? 0,
@@ -100,6 +117,12 @@ export const makeApplicationRepository = (db: PrismaClient): IApplicationReposit
         ...cardTenantInclude,
       },
     });
+    // Tenant names live in PersonalInfo (TICKET-037), joined here via
+    // Application.tenantId rather than a nested `tenant.name` selection.
+    const tenantNames = await fetchNamesBySubjectIds(
+      db,
+      apps.map((app) => app.tenantId),
+    );
 
     return apps.map((app) => {
       const activeDocs = (app.tenant.profile?.documents ?? []).map((d) => d.type);
@@ -108,7 +131,7 @@ export const makeApplicationRepository = (db: PrismaClient): IApplicationReposit
         propertyId: app.property.id,
         propertyAddress: formatAddress(app.property.address, app.property.unitNumber),
         propertyCity: app.property.city,
-        tenantName: app.tenant.name,
+        tenantName: requireName(tenantNames, app.tenantId),
         submittedAt: app.submittedAt,
         status: app.status,
         profileCompletion: app.tenant.profile?.completionPercent ?? 0,

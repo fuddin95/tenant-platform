@@ -23,6 +23,9 @@ const mockDb = {
     create: jest.fn(),
     update: jest.fn(),
   },
+  personalInfo: {
+    findMany: jest.fn(),
+  },
 } as unknown as PrismaClient;
 
 const repo = makePropertyRepository(mockDb);
@@ -46,15 +49,19 @@ describe('makePropertyRepository', () => {
   });
 
   describe('findBySlug', () => {
-    it('returns public shape without landlordId', async () => {
-      (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
-        ...baseProperty,
-        landlord: { name: 'Dev Landlord' },
-      });
+    // Landlord name lives in PersonalInfo (TICKET-037), so findBySlug no
+    // longer includes a `landlord` relation on the property query — it joins
+    // by querying PersonalInfo separately, keyed on property.landlordId.
+    it('returns public shape without landlordId, joining the landlord name through PersonalInfo', async () => {
+      (mockDb.property.findUnique as jest.Mock).mockResolvedValue(baseProperty);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 'l1', name: 'Dev Landlord' },
+      ]);
       const result = await repo.findBySlug('slug-abc');
-      expect(mockDb.property.findUnique).toHaveBeenCalledWith({
-        where: { applySlug: 'slug-abc' },
-        include: { landlord: { select: { name: true } } },
+      expect(mockDb.property.findUnique).toHaveBeenCalledWith({ where: { applySlug: 'slug-abc' } });
+      expect(mockDb.personalInfo.findMany).toHaveBeenCalledWith({
+        where: { subjectId: { in: ['l1'] } },
+        select: { subjectId: true, name: true },
       });
       expect(result).toMatchObject({
         id: 'p1',
@@ -79,27 +86,35 @@ describe('makePropertyRepository', () => {
       (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
         ...baseProperty,
         status: 'FILLED',
-        landlord: { name: 'Dev Landlord' },
       });
       expect(await repo.findBySlug('slug-abc')).toBeNull();
+      expect(mockDb.personalInfo.findMany).not.toHaveBeenCalled();
     });
 
     it('returns null when property status is INACTIVE', async () => {
       (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
         ...baseProperty,
         status: 'INACTIVE',
-        landlord: { name: 'Dev Landlord' },
       });
       expect(await repo.findBySlug('slug-abc')).toBeNull();
+      expect(mockDb.personalInfo.findMany).not.toHaveBeenCalled();
     });
 
     it('returns the public shape when property status is ACTIVE', async () => {
       (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
         ...baseProperty,
         status: 'ACTIVE',
-        landlord: { name: 'Dev Landlord' },
       });
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([
+        { subjectId: 'l1', name: 'Dev Landlord' },
+      ]);
       expect(await repo.findBySlug('slug-abc')).not.toBeNull();
+    });
+
+    it('throws when the property has no matching PersonalInfo row (data integrity violation)', async () => {
+      (mockDb.property.findUnique as jest.Mock).mockResolvedValue(baseProperty);
+      (mockDb.personalInfo.findMany as jest.Mock).mockResolvedValue([]);
+      await expect(repo.findBySlug('slug-abc')).rejects.toThrow('PersonalInfo missing for subject');
     });
   });
 

@@ -114,9 +114,42 @@ export const buildSeedData = (): SeedData => {
 export const executeSeed = async (db: PrismaClient): Promise<void> => {
   const d = buildSeedData();
 
-  await db.landlord.upsert({ where: { id: d.landlord.id }, update: {}, create: d.landlord });
+  // PII (email/name/city/phone) lives in PersonalInfo, not on Landlord
+  // itself (TICKET-037) — split buildSeedData's flat landlord shape across
+  // both tables rather than reshaping the shared test fixture.
+  await db.landlord.upsert({
+    where: { id: d.landlord.id },
+    update: {},
+    create: { id: d.landlord.id, role: d.landlord.role, passwordHash: d.landlord.passwordHash },
+  });
+  await db.personalInfo.upsert({
+    where: { subjectId: d.landlord.id },
+    update: {},
+    create: {
+      subjectId: d.landlord.id,
+      subjectType: 'LANDLORD',
+      email: d.landlord.email,
+      name: d.landlord.name,
+      city: d.landlord.city,
+      phone: d.landlord.phone,
+    },
+  });
   await db.property.upsert({ where: { id: d.property.id }, update: {}, create: d.property });
-  await db.tenant.upsert({ where: { id: d.tenant.id }, update: {}, create: d.tenant });
+  await db.tenant.upsert({
+    where: { id: d.tenant.id },
+    update: {},
+    create: { id: d.tenant.id, passwordHash: d.tenant.passwordHash },
+  });
+  await db.personalInfo.upsert({
+    where: { subjectId: d.tenant.id },
+    update: {},
+    create: {
+      subjectId: d.tenant.id,
+      subjectType: 'TENANT',
+      email: d.tenant.email,
+      name: d.tenant.name,
+    },
+  });
   await db.profile.upsert({ where: { id: d.profile.id }, update: {}, create: d.profile });
 
   for (const doc of d.documents) {
