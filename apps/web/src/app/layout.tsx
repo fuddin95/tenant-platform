@@ -4,6 +4,21 @@ import Header from '@/components/layout/Header';
 import Footer from '@/components/layout/Footer';
 import '@/styles/globals.css';
 
+/**
+ * Every route renders per-request: the API client authenticates with the
+ * backend's httpOnly `token` cookie, and the nav resolves the current user on
+ * all pages including public ones.
+ *
+ * This must be declared explicitly. The client reads cookies via
+ * `await import('next/headers')` — a dynamic import, chosen so `next/headers`
+ * never lands in the client bundle. Next's static analysis cannot see through
+ * it, so it does not auto-detect the cookie dependency and tries to prerender
+ * these pages at build time, where no backend and no API base URL exist.
+ * Without this the build fails at prerender even though typecheck, lint and
+ * unit tests all pass.
+ */
+export const dynamic = 'force-dynamic';
+
 const instrumentSerif = Instrument_Serif({
   weight: ['400'],
   subsets: ['latin'],

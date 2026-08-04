@@ -315,6 +315,22 @@ export const logoutAccount = (): Promise<void> => requestVoid('/auth/logout', { 
 
 export const fetchCurrentUser = (): Promise<SafeUser> => requestJson(SafeUserCodec, '/auth/me');
 
+/**
+ * Like `fetchCurrentUser`, but resolves to `null` when nobody is signed in
+ * instead of throwing. Use this where "logged out" is an ordinary state — the
+ * public landing page, the top nav — rather than an error. Only a 401 maps to
+ * `null`; every other failure still throws, so a real outage is never silently
+ * rendered as a signed-out page.
+ */
+export const fetchCurrentUserOrNull = async (): Promise<SafeUser | null> => {
+  try {
+    return await fetchCurrentUser();
+  } catch (err: unknown) {
+    if (err instanceof ApiUnauthorizedError) return null;
+    throw err;
+  }
+};
+
 // ── Properties ─────────────────────────────────────────────────────────
 
 export type CreatePropertyInput = {
