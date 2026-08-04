@@ -7,28 +7,28 @@ describe('TimelineItem', () => {
     render(
       <TimelineItem
         date="Today · 10:42"
-        title="Vault created and identity verified."
-        sub="Passport · Canada confirmed via Stripe Identity."
+        title="Government ID uploaded."
+        sub="passport.pdf"
         kind="user"
       />
     );
 
     expect(screen.getByText(/Today · 10:42/)).toBeInTheDocument();
-    expect(screen.getByText(/Vault created and identity verified/)).toBeInTheDocument();
-    expect(screen.getByText(/Passport · Canada confirmed via Stripe Identity/)).toBeInTheDocument();
+    expect(screen.getByText(/Government ID uploaded/)).toBeInTheDocument();
+    expect(screen.getByText(/passport\.pdf/)).toBeInTheDocument();
   });
 
-  it('shows "Verified fact" badge when kind is "user"', () => {
+  it('shows "Document" badge when kind is "user"', () => {
     render(
       <TimelineItem
         date="Today · 10:42"
-        title="Identity verified."
-        sub="Passport · Canada"
+        title="Government ID uploaded."
+        sub="passport.pdf"
         kind="user"
       />
     );
 
-    expect(screen.getByText('Verified fact')).toBeInTheDocument();
+    expect(screen.getByText('Document')).toBeInTheDocument();
   });
 
   it('shows "System" badge when kind is "system"', () => {
@@ -55,7 +55,7 @@ describe('TimelineItem', () => {
     );
 
     expect(screen.getByText(/Income source linked/)).toBeInTheDocument();
-    expect(screen.getByText('Verified fact')).toBeInTheDocument();
+    expect(screen.getByText('Document')).toBeInTheDocument();
   });
 
   it('displays multiple system-type events correctly', () => {
