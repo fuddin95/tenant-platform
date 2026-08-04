@@ -94,31 +94,21 @@ export function ApplicationStatusBadge({ status }: ApplicationStatusBadgeProps) 
 }
 
 // ---------------------------------------------------------------------------
-// Document status badges
+// Document status badges — deliberately absent
 // ---------------------------------------------------------------------------
-
-type DocumentStatus = 'VERIFIED' | 'PENDING' | 'DISPUTED';
-
-const DOCUMENT_VARIANT: Record<DocumentStatus, BadgeVariant> = {
-  VERIFIED: 'success',
-  PENDING: 'warning',
-  DISPUTED: 'danger',
-};
-
-const DOCUMENT_LABEL: Record<DocumentStatus, string> = {
-  VERIFIED: 'Verified',
-  PENDING: 'Pending',
-  DISPUTED: 'Disputed',
-};
-
-interface DocumentStatusBadgeProps {
-  readonly status: DocumentStatus;
-}
-
-export function DocumentStatusBadge({ status }: DocumentStatusBadgeProps) {
-  return (
-    <Badge variant={DOCUMENT_VARIANT[status]}>
-      {DOCUMENT_LABEL[status]}
-    </Badge>
-  );
-}
+//
+// There was a `DocumentStatusBadge` here with VERIFIED / PENDING / DISPUTED
+// variants. It is removed rather than left unused, because `Document` has no
+// column that could legitimately produce any of those states: there is no
+// verification provider (TICKET-031, out of scope) and no `verified` / `source`
+// / `verifiedAt` field (TICKET-030, deferred for exactly that reason).
+//
+// A ready-made "Verified" badge sitting in the design-system folder is an
+// invitation to render a fact the platform never observed, which Rule 5 (facts
+// only, no interpretation) and Rule 9 (mandatory source attribution) both
+// forbid. Documents are uploaded or not uploaded; that is the whole vocabulary
+// until a real verifier exists.
+//
+// DISPUTED is a separate matter. Rule 7 makes disputes a real concept, but one
+// that belongs to recorded facts rather than to documents, and nothing models
+// it yet. Reintroduce it with the schema that backs it, not before.
