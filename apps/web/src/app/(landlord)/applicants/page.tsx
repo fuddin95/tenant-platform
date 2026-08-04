@@ -3,15 +3,12 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import {
   fetchCurrentUser,
-  fetchProperties,
-  fetchPropertyApplications,
+  fetchLandlordApplications,
   ApiUnauthorizedError,
   ApiClientError,
 } from '@/lib/api';
-import type { ApplicationCard } from '@/types/codecs';
+import type { LandlordApplicationCard } from '@/types/codecs';
 import { ApplicationStatusBadge } from '@/components/ui/Badge';
-
-type ApplicantRow = ApplicationCard & { readonly propertyAddress: string; readonly propertyCity: string };
 
 const clientErrorMessage = (err: unknown): string =>
   err instanceof ApiClientError ? err.message : 'Something went wrong loading your applicants.';
@@ -26,28 +23,17 @@ const attempt = async <T,>(fn: () => Promise<T>): Promise<Result<T>> => {
   }
 };
 
-// The API client has no single "all applicants across my properties"
-// endpoint — only fetchPropertyApplications(propertyId), scoped to one
-// property at a time. This page fans out one call per property returned by
-// fetchProperties and flattens the results. See the migration report.
+// Single request across every property this landlord owns (TEN-035 Gap 1) —
+// no more fanning out one fetchPropertyApplications call per property.
 //
-// NOTE: ApplicationCard (the shape fetchPropertyApplications returns) does
-// not include the tenant's email, unlike the old Prisma `include`. There is
-// no client function that exposes it to a landlord, so the email column
-// from the previous version is dropped rather than faked.
-const loadApplicants = async (): Promise<readonly ApplicantRow[]> => {
-  const properties = await fetchProperties();
-  const perProperty = await Promise.all(
-    properties.map((property) => fetchPropertyApplications(property.id)),
-  );
-  const rows = perProperty.flatMap((cards, i) =>
-    cards.map((card) => ({
-      ...card,
-      propertyAddress: properties[i]?.address ?? '',
-      propertyCity: properties[i]?.city ?? '',
-    })),
-  );
-  return [...rows].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+// NOTE: LandlordApplicationCard does not include the tenant's email, unlike
+// the old Prisma `include`. Whether to expose it is TEN-035 Gap 4, which
+// needs a written consent/revocation/audit decision before it's built — see
+// the PR description. The email column from the pre-migration UI stays
+// dropped rather than faked.
+const loadApplicants = async (): Promise<readonly LandlordApplicationCard[]> => {
+  const applications = await fetchLandlordApplications();
+  return [...applications].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
 };
 
 // Page is a thin shell; the Suspense boundary gives the Server Component

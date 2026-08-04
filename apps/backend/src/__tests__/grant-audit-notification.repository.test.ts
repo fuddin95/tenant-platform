@@ -26,6 +26,7 @@ describe('makeGrantRepository', () => {
     (mockGrantDb.accessGrant.findMany as jest.Mock).mockResolvedValue([
       {
         id: 'g1',
+        applicationId: 'app-1',
         revokedAt: null,
         expiresAt: future,
         grantedAt: now,
@@ -41,10 +42,32 @@ describe('makeGrantRepository', () => {
     expect(result.allowedDocs).toContain('GOVERNMENT_ID');
   });
 
+  // TEN-035 Gap 3: applicationId is the real foreign key the profile page
+  // joins grants to applications with — it must pass straight through from
+  // the raw AccessGrant row rather than being dropped by the mapping.
+  it('findByTenant carries applicationId through from the raw grant row', async () => {
+    (mockGrantDb.accessGrant.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'g1',
+        applicationId: 'app-42',
+        revokedAt: null,
+        expiresAt: future,
+        grantedAt: now,
+        allowedDocs: ['GOVERNMENT_ID'],
+        application: {
+          property: { address: '100 King St', landlord: { name: 'L1' } },
+        },
+      },
+    ]);
+    const [result] = await grantRepo.findByTenant('t1');
+    expect(result.applicationId).toBe('app-42');
+  });
+
   it('findByTenant computes REVOKED when revokedAt is set', async () => {
     (mockGrantDb.accessGrant.findMany as jest.Mock).mockResolvedValue([
       {
         id: 'g2',
+        applicationId: 'app-2',
         revokedAt: now,
         expiresAt: future,
         grantedAt: now,

@@ -19,6 +19,7 @@ const UpdateStatusSchema = z.object({
 export type ApplicationHandlers = {
   submit: RequestHandler;
   listByTenant: RequestHandler;
+  listByLandlord: RequestHandler;
   getApplication: RequestHandler;
   updateStatus: RequestHandler;
 };
@@ -42,6 +43,11 @@ export const makeApplicationHandlers = (
 
   listByTenant: asyncHandler(async (req, res) => {
     const applications = await appService.listByTenant(req.user.sub);
+    res.json(applications);
+  }),
+
+  listByLandlord: asyncHandler(async (req, res) => {
+    const applications = await appService.listByLandlord(req.user.sub);
     res.json(applications);
   }),
 

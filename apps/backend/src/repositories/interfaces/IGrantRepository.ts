@@ -15,6 +15,13 @@ export type GrantWithContext = AccessGrant & {
 
 export type GrantSummary = {
   id: string;
+  // TEN-035 Gap 3: the real foreign key back to the owning Application, so
+  // callers can join grants to applications directly instead of matching on
+  // (propertyAddress, landlordName) — a heuristic that breaks the moment one
+  // landlord lists two units at the same address. Tenant-facing data about
+  // the tenant's own grants (Constitution Rule 6) — adding it exposes
+  // nothing new.
+  applicationId: string;
   landlordName: string;
   propertyAddress: string;
   grantedAt: Date;

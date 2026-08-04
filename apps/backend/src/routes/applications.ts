@@ -13,6 +13,7 @@ export const makeApplicationRouter = (
   router.use(requireAuth);
 
   router.post('/', withTenantAuth, handlers.submit);
+  router.get('/', withLandlordAuth, handlers.listByLandlord);
   router.get('/mine', withTenantAuth, handlers.listByTenant);
   router.get('/:id', handlers.getApplication);
   router.patch('/:id/status', withLandlordAuth, handlers.updateStatus);

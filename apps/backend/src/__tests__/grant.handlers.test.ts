@@ -17,6 +17,7 @@ const futureDate = new Date(Date.now() + 1000 * 60 * 60 * 24).toISOString();
 const grantSummaries: GrantSummary[] = [
   {
     id: GRANT_ID,
+    applicationId: APP_ID,
     landlordName: 'Test Landlord',
     propertyAddress: '123 Main St',
     grantedAt: new Date(),
