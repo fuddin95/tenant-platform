@@ -36,25 +36,20 @@ async function TenantProfilePage() {
   });
 
   // GrantManager needs applications grouped with their grants. The typed
-  // client only exposes these as two separate flat lists — see migration
-  // report for why, and the caveat on the join below.
+  // client exposes these as two separate flat lists, joined below by the
+  // real applicationId foreign key.
   const [applications, grants] = await Promise.all([fetchMyApplications(), fetchGrants()]);
 
-  // NOTE: GrantSummary (fetchGrants) does not carry an applicationId, so
-  // grants are joined back to their application by (propertyAddress,
-  // landlordName). This is safe today because the backend rejects a
-  // second application to the same property with a 409 (see
-  // lib/actions/application.ts), making that pair unique per tenant — but
-  // it's a heuristic bridge, not a real foreign key. Flagged in the
-  // migration report as something a future ticket should close by adding
-  // applicationId to GrantSummary or nesting grants under
-  // fetchMyApplications.
+  // GrantSummary.applicationId (TEN-035 Gap 3) is a real foreign key back to
+  // the owning Application — this replaces the previous (propertyAddress,
+  // landlordName) string match, which broke the moment one landlord listed
+  // two units at the same address.
   const applicationData: readonly ApplicationData[] = applications.map((app) => ({
     id: app.id,
     propertyAddress: app.propertyAddress,
     landlordName: app.landlordName,
     grants: grants
-      .filter((g) => g.propertyAddress === app.propertyAddress && g.landlordName === app.landlordName)
+      .filter((g) => g.applicationId === app.id)
       .map((g) => ({
         id: g.id,
         grantedAt: g.grantedAt,

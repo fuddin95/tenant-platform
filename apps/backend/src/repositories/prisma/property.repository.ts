@@ -24,6 +24,14 @@ export const makePropertyRepository = (db: PrismaClient): IPropertyRepository =>
       include: { landlord: { select: { name: true } } },
     });
     if (!row) return null;
+    // TEN-035 Gap 2: a non-ACTIVE listing (FILLED/INACTIVE) is not publicly
+    // reachable at all — the service turns this into a 404 (getBySlug throws
+    // NotFoundError on null), rather than rendering a page whose Apply button
+    // only fails once the tenant has already filled out and submitted the
+    // form. This also covers a FILLED property whose apply link a tenant
+    // already has bookmarked: it is no longer accepting applications, so a
+    // 404 there is correct, not a regression.
+    if (row.status !== 'ACTIVE') return null;
     return {
       id: row.id,
       landlordId: row.landlordId,

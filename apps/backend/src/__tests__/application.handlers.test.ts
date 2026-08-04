@@ -68,6 +68,7 @@ describe('application handlers', () => {
     mockAppService = {
       submit: jest.fn(),
       listByTenant: jest.fn(),
+      listByLandlord: jest.fn(),
       getForLandlord: jest.fn(),
       getForTenant: jest.fn(),
       updateStatus: jest.fn(),
@@ -178,6 +179,26 @@ describe('application handlers', () => {
 
       expect(res.status).toBe(400);
       expect(mockAppService.submit).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('GET /api/applications (landlord-wide)', () => {
+    it('returns the landlord application list', async () => {
+      mockAppService.listByLandlord.mockResolvedValue([]);
+
+      const res = await request(buildApp()).get('/api/applications');
+
+      expect(res.status).toBe(200);
+      expect(mockAppService.listByLandlord).toHaveBeenCalledWith(LANDLORD_ID);
+    });
+
+    it('requires LANDLORD role — withLandlordAuth is applied', async () => {
+      mockAppService.listByLandlord.mockResolvedValue([]);
+
+      await request(buildApp()).get('/api/applications');
+
+      expect(mockWithLandlordAuth).toHaveBeenCalled();
+      expect(mockWithTenantAuth).not.toHaveBeenCalled();
     });
   });
 

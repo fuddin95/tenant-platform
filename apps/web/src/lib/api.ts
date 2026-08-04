@@ -58,6 +58,7 @@ import {
   PropertyWithCountCodec,
   PublicPropertyCodec,
   ApplicationCardCodec,
+  LandlordApplicationCardCodec,
   TenantApplicationSummaryCodec,
   SubmitApplicationResultCodec,
   ApplicationDetailCodec,
@@ -86,6 +87,7 @@ import type {
   PropertyStatus,
   PublicProperty,
   ApplicationCard,
+  LandlordApplicationCard,
   TenantApplicationSummary,
   SubmitApplicationResult,
   ApplicationDetail,
@@ -383,6 +385,16 @@ export const fetchPropertyApplications = (
   );
 
 // ── Applications ───────────────────────────────────────────────────────
+
+/**
+ * Every application across all of this landlord's properties, in one
+ * request (TEN-035 Gap 1) — the landlord-wide counterpart to
+ * `fetchMyApplications`. Replaces the old N+1 pattern of calling
+ * `fetchPropertyApplications` once per property returned by
+ * `fetchProperties`.
+ */
+export const fetchLandlordApplications = (): Promise<readonly LandlordApplicationCard[]> =>
+  requestJson(t.array(LandlordApplicationCardCodec), '/applications');
 
 export type SubmitApplicationInput = {
   readonly applySlug: string;

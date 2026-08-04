@@ -1,5 +1,9 @@
 import type { Application, DocumentType, ApplicationStatus } from '@rental-trust/database';
-import type { IApplicationRepository, ApplicationSummary } from '../repositories/interfaces/IApplicationRepository';
+import type {
+  IApplicationRepository,
+  ApplicationSummary,
+  LandlordApplicationCard,
+} from '../repositories/interfaces/IApplicationRepository';
 import type { IGrantRepository } from '../repositories/interfaces/IGrantRepository';
 import type { IAuditRepository } from '../repositories/interfaces/IAuditRepository';
 import type { INotificationRepository } from '../repositories/interfaces/INotificationRepository';
@@ -38,6 +42,7 @@ export type SubmitResult = { applicationId: string; grantId: string };
 export type ApplicationService = {
   submit(input: SubmitInput): Promise<SubmitResult>;
   listByTenant(tenantId: string): Promise<ApplicationSummary[]>;
+  listByLandlord(landlordId: string): Promise<LandlordApplicationCard[]>;
   getForLandlord(id: string, landlordId: string): Promise<ApplicationLandlordView>;
   getForTenant(id: string, tenantId: string): Promise<ApplicationTenantView>;
   updateStatus(id: string, landlordId: string, status: ApplicationStatus): Promise<Application>;
@@ -93,6 +98,10 @@ export const makeApplicationService = (
   },
 
   listByTenant: (tenantId) => appRepo.findByTenant(tenantId),
+
+  // Ownership filtering already happened in the repository's WHERE clause
+  // (property.landlordId) — no fetch-then-filter here (Constitution Rule 1).
+  listByLandlord: (landlordId) => appRepo.findByLandlord(landlordId),
 
   getForLandlord: async (id, landlordId) => {
     const application = await appRepo.findById(id);

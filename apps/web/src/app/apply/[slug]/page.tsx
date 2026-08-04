@@ -44,13 +44,11 @@ const ApplyPage = async ({ params }: PageParams) => {
             {property.bedrooms} {property.bedrooms === 1 ? 'bedroom' : 'bedrooms'} · {formattedRent}/mo
           </p>
 
-          {/* Apply section — PublicPropertyCodec does not carry `status`,
-              so this can no longer gate on ACTIVE/FILLED/INACTIVE the way
-              the previous Prisma-backed version did. See migration report:
-              the backend's public apply-slug lookup would need to either
-              expose status or 404 non-ACTIVE listings for this branch to
-              come back. Until then, submitApplication's own server-side
-              validation is the enforcement point for unavailable listings. */}
+          {/* Apply section — a non-ACTIVE listing (FILLED/INACTIVE) never
+              reaches this component at all (TEN-035 Gap 2): the backend's
+              findBySlug returns null for it, so fetchPublicPropertyByApplySlug
+              404s above and notFound() short-circuits the page before this
+              renders. No client-side status gate is needed here. */}
           <div className="space-y-4">
             <Link href={`/apply/${params.slug}/submit`} className="block">
               <Button variant="primary" className="w-full">

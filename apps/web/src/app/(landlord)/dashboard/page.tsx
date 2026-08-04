@@ -3,33 +3,28 @@ import { redirect } from 'next/navigation';
 import {
   fetchCurrentUser,
   fetchProperties,
-  fetchPropertyApplications,
+  fetchLandlordApplications,
   ApiUnauthorizedError,
   ApiClientError,
 } from '@/lib/api';
-import type { ApplicationCard } from '@/types/codecs';
+import type { LandlordApplicationCard } from '@/types/codecs';
 import { ApplicationStatusBadge } from '@/components/ui/Badge';
-
-type RecentApplication = ApplicationCard & { readonly propertyAddress: string };
 
 type DashboardData = {
   readonly propertyCount: number;
   readonly pendingCount: number;
-  readonly recentApplications: readonly RecentApplication[];
+  readonly recentApplications: readonly LandlordApplicationCard[];
 };
 
-// No single "landlord dashboard summary" endpoint exists on the API client —
-// fetchProperties + one fetchPropertyApplications call per property is the
-// only route to these numbers with the functions this migration exposes.
-// See the migration report for the endpoint gap this implies.
+// fetchLandlordApplications is a single request covering every property this
+// landlord owns (TEN-035 Gap 1) — no more fanning out one
+// fetchPropertyApplications call per property. fetchProperties is still
+// needed separately for the property count tile.
 const loadDashboardData = async (): Promise<DashboardData> => {
-  const properties = await fetchProperties();
-  const perProperty = await Promise.all(
-    properties.map((property) => fetchPropertyApplications(property.id)),
-  );
-  const applications: readonly RecentApplication[] = perProperty.flatMap((cards, i) =>
-    cards.map((card) => ({ ...card, propertyAddress: properties[i]?.address ?? '' })),
-  );
+  const [properties, applications] = await Promise.all([
+    fetchProperties(),
+    fetchLandlordApplications(),
+  ]);
   const recentApplications = [...applications]
     .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt))
     .slice(0, 5);

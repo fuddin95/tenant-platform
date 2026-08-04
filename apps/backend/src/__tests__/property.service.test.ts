@@ -63,6 +63,7 @@ describe('makePropertyService', () => {
       findByTenant: jest.fn(),
       findById: jest.fn(),
       findByProperty: jest.fn(),
+      findByLandlord: jest.fn(),
       create: jest.fn(),
       updateStatus: jest.fn(),
       existsByTenantAndProperty: jest.fn(),

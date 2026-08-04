@@ -29,6 +29,7 @@ export const makeGrantRepository = (db: PrismaClient): IGrantRepository => ({
     });
     return grants.map((g) => ({
       id: g.id,
+      applicationId: g.applicationId,
       landlordName: g.application.property.landlord.name,
       propertyAddress: g.application.property.address,
       grantedAt: g.grantedAt,

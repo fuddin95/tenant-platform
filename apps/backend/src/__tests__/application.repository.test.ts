@@ -114,6 +114,89 @@ describe('makeApplicationRepository', () => {
     });
   });
 
+  describe('findByLandlord', () => {
+    it('queries with ownership filtering in the WHERE clause, not fetch-then-filter', async () => {
+      (mockDb.application.findMany as jest.Mock).mockResolvedValue([]);
+
+      await repo.findByLandlord('landlord-1');
+
+      const call = (mockDb.application.findMany as jest.Mock).mock.calls[0][0];
+      expect(call.where).toEqual({ property: { landlordId: 'landlord-1' } });
+    });
+
+    it('issues a single findMany call regardless of how many properties the landlord owns', async () => {
+      (mockDb.application.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'app-1',
+          property: { id: 'prop-1', address: '1 Bay St', unitNumber: null, city: 'Toronto', requiredDocs: ['GOVERNMENT_ID'] },
+          tenant: { name: 'Tenant One', profile: { completionPercent: 50, documents: [] } },
+          submittedAt: now,
+          status: 'PENDING',
+        },
+        {
+          id: 'app-2',
+          property: { id: 'prop-2', address: '2 Front St', unitNumber: '301', city: 'Toronto', requiredDocs: [] },
+          tenant: { name: 'Tenant Two', profile: null },
+          submittedAt: now,
+          status: 'PENDING',
+        },
+      ]);
+
+      const result = await repo.findByLandlord('landlord-1');
+
+      expect(mockDb.application.findMany).toHaveBeenCalledTimes(1);
+      expect(result).toHaveLength(2);
+    });
+
+    it('carries propertyId, propertyAddress (with unit folded in), and propertyCity on each card', async () => {
+      (mockDb.application.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'app-1',
+          property: { id: 'prop-1', address: '1 Bay St', unitNumber: '301', city: 'Toronto', requiredDocs: ['GOVERNMENT_ID'] },
+          tenant: { name: 'Tenant One', profile: { completionPercent: 50, documents: [{ type: 'GOVERNMENT_ID' }] } },
+          submittedAt: now,
+          status: 'PENDING',
+        },
+      ]);
+
+      const [result] = await repo.findByLandlord('landlord-1');
+
+      expect(result.propertyId).toBe('prop-1');
+      expect(result.propertyAddress).toBe('1 Bay St, Unit 301');
+      expect(result.propertyCity).toBe('Toronto');
+      expect(result.missingDocs).toHaveLength(0);
+    });
+
+    it('computes missingDocs per-property, not from a single shared requiredDocs list', async () => {
+      (mockDb.application.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: 'app-1',
+          property: { id: 'prop-1', address: '1 Bay St', unitNumber: null, city: 'Toronto', requiredDocs: ['GOVERNMENT_ID', 'PROOF_OF_INCOME'] },
+          tenant: { name: 'Tenant One', profile: { completionPercent: 50, documents: [{ type: 'GOVERNMENT_ID' }] } },
+          submittedAt: now,
+          status: 'PENDING',
+        },
+        {
+          id: 'app-2',
+          property: { id: 'prop-2', address: '2 Front St', unitNumber: null, city: 'Toronto', requiredDocs: ['CREDIT_REPORT'] },
+          tenant: { name: 'Tenant Two', profile: { completionPercent: 100, documents: [{ type: 'CREDIT_REPORT' }] } },
+          submittedAt: now,
+          status: 'PENDING',
+        },
+      ]);
+
+      const result = await repo.findByLandlord('landlord-1');
+
+      expect(result[0].missingDocs).toEqual(['PROOF_OF_INCOME']);
+      expect(result[1].missingDocs).toHaveLength(0);
+    });
+
+    it('returns an empty array when the landlord has no applications', async () => {
+      (mockDb.application.findMany as jest.Mock).mockResolvedValue([]);
+      expect(await repo.findByLandlord('landlord-1')).toEqual([]);
+    });
+  });
+
   describe('existsByTenantAndProperty', () => {
     it('returns true when a record exists', async () => {
       (mockDb.application.count as jest.Mock).mockResolvedValue(1);

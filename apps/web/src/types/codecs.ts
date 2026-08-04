@@ -140,6 +140,21 @@ export const ApplicationCardCodec = t.type({
 });
 export type ApplicationCard = t.TypeOf<typeof ApplicationCardCodec>;
 
+// GET /applications (LANDLORD auth) — every application across all of this
+// landlord's properties in one call (IApplicationRepository.LandlordApplicationCard,
+// TEN-035 Gap 1). Same shape as ApplicationCard plus the property context, so
+// the dashboard and applicants pages don't have to re-join against
+// fetchProperties or fan out one request per property.
+export const LandlordApplicationCardCodec = t.intersection([
+  ApplicationCardCodec,
+  t.type({
+    propertyId: t.string,
+    propertyAddress: t.string,
+    propertyCity: t.string,
+  }),
+]);
+export type LandlordApplicationCard = t.TypeOf<typeof LandlordApplicationCardCodec>;
+
 // ── Applications ───────────────────────────────────────────────────────
 
 // GET /applications/mine — tenant's own application summaries
@@ -195,9 +210,13 @@ export type ApplicationDetail = t.TypeOf<typeof ApplicationDetailCodec>;
 
 // ── Grants ─────────────────────────────────────────────────────────────
 
-// GET /grants — tenant's grant list (IGrantRepository.GrantSummary)
+// GET /grants — tenant's grant list (IGrantRepository.GrantSummary).
+// `applicationId` (TEN-035 Gap 3) is the real foreign key back to the owning
+// application — apps/web/src/app/(tenant)/profile/page.tsx joins on it
+// directly instead of matching (propertyAddress, landlordName).
 export const GrantSummaryCodec = t.type({
   id: t.string,
+  applicationId: t.string,
   landlordName: t.string,
   propertyAddress: t.string,
   grantedAt: t.string,

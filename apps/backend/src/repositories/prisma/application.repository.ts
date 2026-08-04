@@ -4,6 +4,7 @@ import type {
   CreateApplicationData,
   ApplicationSummary,
   ApplicationCard,
+  LandlordApplicationCard,
 } from '../interfaces/IApplicationRepository';
 
 const computeGrantStatus = (grant: {
@@ -14,6 +15,28 @@ const computeGrantStatus = (grant: {
   if (grant.expiresAt <= new Date()) return 'EXPIRED';
   return 'ACTIVE';
 };
+
+const formatAddress = (address: string, unitNumber: string | null): string =>
+  unitNumber ? `${address}, Unit ${unitNumber}` : address;
+
+const computeMissingDocs = (
+  requiredDocs: readonly DocumentType[],
+  activeDocs: readonly DocumentType[],
+): DocumentType[] => requiredDocs.filter((d) => !activeDocs.includes(d));
+
+// Shared `include` for pulling the data an ApplicationCard is built from —
+// used by both findByProperty and findByLandlord so the two stay in sync.
+const cardTenantInclude = {
+  tenant: {
+    include: {
+      profile: {
+        include: {
+          documents: { where: { replacedAt: null } as const, select: { type: true } },
+        },
+      },
+    },
+  },
+} as const;
 
 export const makeApplicationRepository = (db: PrismaClient): IApplicationRepository => ({
   findByTenant: async (tenantId): Promise<ApplicationSummary[]> => {
@@ -26,10 +49,9 @@ export const makeApplicationRepository = (db: PrismaClient): IApplicationReposit
     });
     return apps.map((app) => {
       const grant = app.accessGrants[0];
-      const unit = app.property.unitNumber ? `, Unit ${app.property.unitNumber}` : '';
       return {
         id: app.id,
-        propertyAddress: `${app.property.address}${unit}`,
+        propertyAddress: formatAddress(app.property.address, app.property.unitNumber),
         landlordName: app.property.landlord.name,
         submittedAt: app.submittedAt,
         grantStatus: grant ? computeGrantStatus(grant) : 'EXPIRED',
@@ -48,29 +70,49 @@ export const makeApplicationRepository = (db: PrismaClient): IApplicationReposit
 
     const apps = await db.application.findMany({
       where: { propertyId },
-      include: {
-        tenant: {
-          include: {
-            profile: {
-              include: {
-                documents: { where: { replacedAt: null }, select: { type: true } },
-              },
-            },
-          },
-        },
-      },
+      include: cardTenantInclude,
     });
 
     return apps.map((app) => {
       const activeDocs = (app.tenant.profile?.documents ?? []).map((d) => d.type);
-      const missingDocs = requiredDocs.filter((d) => !activeDocs.includes(d));
       return {
         id: app.id,
         tenantName: app.tenant.name,
         submittedAt: app.submittedAt,
         status: app.status,
         profileCompletion: app.tenant.profile?.completionPercent ?? 0,
-        missingDocs,
+        missingDocs: computeMissingDocs(requiredDocs, activeDocs),
+      };
+    });
+  },
+
+  // Single query, filtered on property.landlordId in the WHERE clause — this
+  // is the landlord-wide counterpart to findByTenant, added so dashboard/
+  // applicants pages stop fanning out one request per property (TEN-035
+  // Gap 1). Never loop this over propertyIds from the service layer.
+  findByLandlord: async (landlordId): Promise<LandlordApplicationCard[]> => {
+    const apps = await db.application.findMany({
+      where: { property: { landlordId } },
+      include: {
+        property: {
+          select: { id: true, address: true, unitNumber: true, city: true, requiredDocs: true },
+        },
+        ...cardTenantInclude,
+      },
+    });
+
+    return apps.map((app) => {
+      const activeDocs = (app.tenant.profile?.documents ?? []).map((d) => d.type);
+      return {
+        id: app.id,
+        propertyId: app.property.id,
+        propertyAddress: formatAddress(app.property.address, app.property.unitNumber),
+        propertyCity: app.property.city,
+        tenantName: app.tenant.name,
+        submittedAt: app.submittedAt,
+        status: app.status,
+        profileCompletion: app.tenant.profile?.completionPercent ?? 0,
+        missingDocs: computeMissingDocs(app.property.requiredDocs, activeDocs),
       };
     });
   },

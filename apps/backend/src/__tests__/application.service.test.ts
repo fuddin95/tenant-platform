@@ -1,6 +1,10 @@
 import { makeApplicationService } from '../services/application.service';
 import { ConflictError, ForbiddenError, NotFoundError } from '../types/errors';
-import type { IApplicationRepository, ApplicationSummary } from '../repositories/interfaces/IApplicationRepository';
+import type {
+  IApplicationRepository,
+  ApplicationSummary,
+  LandlordApplicationCard,
+} from '../repositories/interfaces/IApplicationRepository';
 import type { IGrantRepository } from '../repositories/interfaces/IGrantRepository';
 import type { IAuditRepository } from '../repositories/interfaces/IAuditRepository';
 import type { INotificationRepository } from '../repositories/interfaces/INotificationRepository';
@@ -55,6 +59,7 @@ describe('makeApplicationService', () => {
       findByTenant: jest.fn(),
       findById: jest.fn(),
       findByProperty: jest.fn(),
+      findByLandlord: jest.fn(),
       create: jest.fn(),
       updateStatus: jest.fn(),
       existsByTenantAndProperty: jest.fn(),
@@ -189,6 +194,44 @@ describe('makeApplicationService', () => {
       expect(appRepo.findByTenant).toHaveBeenCalledWith(TENANT_ID);
       expect(result).toEqual(summaries);
       result.forEach((s) => expect(s).not.toHaveProperty('status'));
+    });
+  });
+
+  describe('listByLandlord', () => {
+    const landlordCards: LandlordApplicationCard[] = [
+      {
+        id: 'app-1',
+        propertyId: PROPERTY_ID,
+        propertyAddress: '123 Main St',
+        propertyCity: 'Toronto',
+        tenantName: 'Test Tenant',
+        submittedAt: new Date(),
+        status: 'PENDING',
+        profileCompletion: 80,
+        missingDocs: ['CREDIT_REPORT'],
+      },
+    ];
+
+    it('delegates straight to the repository with the requesting landlordId', async () => {
+      appRepo.findByLandlord.mockResolvedValue(landlordCards);
+
+      const result = await service.listByLandlord(LANDLORD_ID);
+
+      expect(appRepo.findByLandlord).toHaveBeenCalledWith(LANDLORD_ID);
+      expect(result).toEqual(landlordCards);
+    });
+
+    // Constitution Rule 1: ownership filtering happens in the repository's
+    // WHERE clause. The service must not fetch everything and filter in JS —
+    // asserting it calls findByLandlord with exactly the caller's own id
+    // (never e.g. all landlords, or a different id) is the guard against that.
+    it('never asks the repository for another landlord\'s applications', async () => {
+      appRepo.findByLandlord.mockResolvedValue([]);
+
+      await service.listByLandlord(LANDLORD_ID);
+
+      expect(appRepo.findByLandlord).not.toHaveBeenCalledWith('other-landlord');
+      expect(appRepo.findByLandlord).toHaveBeenCalledTimes(1);
     });
   });
 

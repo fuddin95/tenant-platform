@@ -71,6 +71,36 @@ describe('makePropertyRepository', () => {
       (mockDb.property.findUnique as jest.Mock).mockResolvedValue(null);
       expect(await repo.findBySlug('bad-slug')).toBeNull();
     });
+
+    // TEN-035 Gap 2: a non-ACTIVE listing should not be publicly reachable at
+    // all, so the service's NotFoundError (and therefore the page's 404)
+    // fires the same way it does for an unknown slug.
+    it('returns null when property status is FILLED', async () => {
+      (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
+        ...baseProperty,
+        status: 'FILLED',
+        landlord: { name: 'Dev Landlord' },
+      });
+      expect(await repo.findBySlug('slug-abc')).toBeNull();
+    });
+
+    it('returns null when property status is INACTIVE', async () => {
+      (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
+        ...baseProperty,
+        status: 'INACTIVE',
+        landlord: { name: 'Dev Landlord' },
+      });
+      expect(await repo.findBySlug('slug-abc')).toBeNull();
+    });
+
+    it('returns the public shape when property status is ACTIVE', async () => {
+      (mockDb.property.findUnique as jest.Mock).mockResolvedValue({
+        ...baseProperty,
+        status: 'ACTIVE',
+        landlord: { name: 'Dev Landlord' },
+      });
+      expect(await repo.findBySlug('slug-abc')).not.toBeNull();
+    });
   });
 
   describe('create', () => {
