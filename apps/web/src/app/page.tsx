@@ -1,4 +1,4 @@
-import { auth } from '@/auth';
+import { fetchCurrentUserOrNull } from '@/lib/api';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 
@@ -33,10 +33,12 @@ function CrossItem({ children }: { readonly children: React.ReactNode }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 const HomePage = async () => {
-  const session = await auth();
+  // Public landing page: signed-out is the common case, so use the null-returning
+  // variant rather than treating a 401 as an error.
+  const user = await fetchCurrentUserOrNull();
 
-  if (session?.user?.role === 'LANDLORD') redirect('/dashboard');
-  if (session?.user?.role === 'TENANT') redirect('/profile');
+  if (user?.role === 'LANDLORD') redirect('/dashboard');
+  if (user?.role === 'TENANT') redirect('/profile');
 
   return (
     <main>

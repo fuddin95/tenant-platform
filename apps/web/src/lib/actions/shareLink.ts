@@ -1,9 +1,14 @@
 'use server'
 
+// NOTE: unlike every other server action, this one still talks to Prisma
+// directly. TEN-108 shipped the ShareLink/ShareLinkEvent models and this
+// web-side action, but no Express endpoints — there is nothing to call yet.
+// Tracked as TICKET-033; auth here now comes from the backend session so the
+// module no longer depends on NextAuth.
 import { createHash, randomUUID } from 'crypto'
 import { z } from 'zod'
 import { FactCategory, db } from '@rental-trust/database'
-import { auth } from '@/auth'
+import { fetchCurrentUserOrNull } from '@/lib/api'
 import { revalidatePath } from 'next/cache'
 
 const FactCategoryEnum = z.nativeEnum(FactCategory)
@@ -34,12 +39,11 @@ export async function createShareLinkAction(
   _prev: CreateShareLinkState,
   formData: FormData,
 ): Promise<CreateShareLinkState> {
-  const session = await auth()
-  if (!session) return { error: 'Not authenticated.' }
-  if (session.user.role !== 'TENANT') return { error: 'Only tenants can create share links.' }
+  const user = await fetchCurrentUserOrNull()
+  if (!user) return { error: 'Not authenticated.' }
+  if (user.role !== 'TENANT') return { error: 'Only tenants can create share links.' }
 
-  const tenantId = session.user.userId
-  if (!tenantId) return { error: 'Not authenticated.' }
+  const tenantId = user.id
 
   const parsed = CreateShareLinkSchema.safeParse({
     recipientEmail: formData.get('recipientEmail'),
@@ -83,12 +87,11 @@ export async function revokeShareLinkAction(
   _prev: RevokeShareLinkState,
   formData: FormData,
 ): Promise<RevokeShareLinkState> {
-  const session = await auth()
-  if (!session) return { error: 'Not authenticated.' }
-  if (session.user.role !== 'TENANT') return { error: 'Only tenants can revoke share links.' }
+  const user = await fetchCurrentUserOrNull()
+  if (!user) return { error: 'Not authenticated.' }
+  if (user.role !== 'TENANT') return { error: 'Only tenants can revoke share links.' }
 
-  const tenantId = session.user.userId
-  if (!tenantId) return { error: 'Not authenticated.' }
+  const tenantId = user.id
 
   const parsed = RevokeShareLinkSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) return { error: 'Invalid request.' }

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { auth } from '@/auth';
+import { fetchCurrentUserOrNull } from '@/lib/api';
 import { signOutAction } from '@/lib/actions/auth';
 import NavLink from '@/components/ui/NavLink';
 import SignOutButton from '@/components/ui/SignOutButton';
@@ -17,7 +17,8 @@ const TENANT_LINKS = [
 ] as const;
 
 const TopNav = async () => {
-  const session = await auth();
+  // Rendered on public pages too, so a signed-out viewer must not throw.
+  const user = await fetchCurrentUserOrNull();
 
   return (
     <header className="glass sticky top-0 z-40 w-full" style={{ borderRadius: 0, borderLeft: 'none', borderRight: 'none', borderTop: 'none' }}>
@@ -27,17 +28,17 @@ const TopNav = async () => {
         </Link>
 
         <nav className="flex items-center gap-6">
-          {session?.user?.role === 'LANDLORD' &&
+          {user?.role === 'LANDLORD' &&
             LANDLORD_LINKS.map((link) => (
               <NavLink key={link.href} href={link.href} label={link.label} />
             ))}
 
-          {session?.user?.role === 'TENANT' &&
+          {user?.role === 'TENANT' &&
             TENANT_LINKS.map((link) => (
               <NavLink key={link.href} href={link.href} label={link.label} />
             ))}
 
-          {!session && (
+          {!user && (
             <Link
               href="/auth/signin"
               className="text-sm text-[var(--fg-2)] hover:text-[var(--fg-1)] transition-colors"
@@ -50,13 +51,13 @@ const TopNav = async () => {
         <div className="flex items-center gap-3">
           <ThemeToggle />
 
-          {session?.user && (
+          {user && (
             <>
               <span
                 className="max-w-[180px] truncate text-caption text-[var(--fg-2)]"
-                title={session.user.email}
+                title={user.email}
               >
-                {session.user.email}
+                {user.email}
               </span>
               <SignOutButton action={signOutAction} />
             </>

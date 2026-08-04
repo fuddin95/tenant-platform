@@ -10,8 +10,8 @@ jest.mock('crypto', () => ({
   }),
 }))
 
-jest.mock('@/auth', () => ({
-  auth: jest.fn(),
+jest.mock('@/lib/api', () => ({
+  fetchCurrentUserOrNull: jest.fn(),
 }))
 
 jest.mock('@rental-trust/database', () => ({
@@ -34,10 +34,10 @@ jest.mock('@rental-trust/database', () => ({
 
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
-import { auth } from '@/auth'
+import { fetchCurrentUserOrNull } from '@/lib/api'
 import { db } from '@rental-trust/database'
 
-const mockAuth = jest.mocked(auth)
+const mockAuth = jest.mocked(fetchCurrentUserOrNull)
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const mockShareLinkCreate = jest.mocked(db.shareLink.create)
 // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -47,14 +47,19 @@ const mockShareLinkFindUnique = jest.mocked(db.shareLink.findUnique)
 // eslint-disable-next-line @typescript-eslint/unbound-method
 const mockShareLinkEventCreate = jest.mocked(db.shareLinkEvent.create)
 
+// SafeUser from the backend's GET /auth/me — a flat user, not a session envelope.
 const tenantSession = {
-  user: { userId: 'tenant-abc', role: 'TENANT' as const, email: 'tenant@example.com' },
-  expires: '2099-01-01',
+  id: 'tenant-abc',
+  role: 'TENANT' as const,
+  email: 'tenant@example.com',
+  name: 'Tenant Example',
 }
 
 const landlordSession = {
-  user: { userId: 'landlord-xyz', role: 'LANDLORD' as const, email: 'landlord@example.com' },
-  expires: '2099-01-01',
+  id: 'landlord-xyz',
+  role: 'LANDLORD' as const,
+  email: 'landlord@example.com',
+  name: 'Landlord Example',
 }
 
 function makeCreateFormData(overrides: Record<string, string | readonly string[]> = {}): FormData {
