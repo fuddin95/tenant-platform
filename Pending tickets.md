@@ -158,7 +158,7 @@
 ---
 
 ### TICKET-016 — Application handlers + routes
-**Status:** IMPL — TESTS MISSING  
+**Status:** DONE  
 **Plan section:** Phase E, Task 16  
 **Summary:** Implement `makeApplicationHandlers(appService, propService)` — handler for `POST /api/applications` resolves `applySlug` to `propertyId` via `propService.getBySlug()` before calling `appService.submit()`. Validate request body (io-ts `ConsentTrue` brand for `consentGiven`). Create `routes/applications.ts` — TENANT auth on submit/list, both roles on getById, LANDLORD auth on status update.  
 **Files:** `apps/backend/src/handlers/application.handlers.ts`, `apps/backend/src/routes/applications.ts`  
@@ -169,7 +169,7 @@
 ## Phase F — Profile Domain
 
 ### TICKET-017 — Profile service + tests
-**Status:** IMPL — TESTS MISSING  
+**Status:** DONE  
 **Plan section:** Phase F, Task 17  
 **Summary:** Implement `makeProfileService(profileRepo, s3)`. `getByTenantId` returns profile without `storageKey` in documents. `getUploadUrl(tenantId, type, fileName, mimeType, sizeBytes)` generates an S3 key (`profiles/{tenantId}/{type}/{uuid}`), pre-creates Document row, returns `{ uploadUrl, documentId }`. `confirmUpload(documentId, tenantId)` verifies ownership, recalculates and saves `completionPercent`. `deleteDocument(documentId, tenantId)` ownership check then soft-delete + recalculate. `addReference` / `deleteReference` with ownership checks. `computeCompletion` pure function: unique active doc types + `REFERENCE_CONTACT` covered if reference count > 0, out of 6 total types.  
 **Files:** `apps/backend/src/services/profile.service.ts`  
@@ -178,7 +178,7 @@
 ---
 
 ### TICKET-018 — Profile handlers + routes
-**Status:** IMPL — TESTS MISSING  
+**Status:** DONE  
 **Plan section:** Phase F, Task 18  
 **Summary:** Implement `makeProfileHandlers(service)`. Validate upload-url request (type must be a valid `DocumentType` enum value, mimeType allowlist: `image/jpeg`, `image/png`, `application/pdf`). Create `routes/profile.ts` with `withTenantAuth` on all routes.  
 **Files:** `apps/backend/src/handlers/profile.handlers.ts`, `apps/backend/src/routes/profile.ts`  
@@ -207,7 +207,7 @@
 ---
 
 ### TICKET-021 — Notification service + routes
-**Status:** IMPL — TESTS MISSING  
+**Status:** DONE  
 **Plan section:** Phase G, Task 21  
 **Summary:** Implement `makeNotificationService(notifRepo)`. `listForRecipient(recipientId)` returns notifications filtered to that recipient. `markRead(notificationId, recipientId)` verifies `notification.recipientId === recipientId` (throws `ForbiddenError` if not), then marks read. Create `routes/notifications.ts` with `requireAuth` (both roles can receive notifications).  
 **Files:** `apps/backend/src/services/notification.service.ts`, `apps/backend/src/handlers/notification.handlers.ts`, `apps/backend/src/routes/notifications.ts`  
@@ -256,14 +256,14 @@
 | TICKET-013 | D — Properties | DONE |
 | TICKET-014 | D — Properties | DONE |
 | TICKET-015 | E — Applications | DONE |
-| TICKET-016 | E — Applications | IMPL — TESTS MISSING |
-| TICKET-017 | F — Profile | IMPL — TESTS MISSING |
-| TICKET-018 | F — Profile | IMPL — TESTS MISSING |
+| TICKET-016 | E — Applications | DONE |
+| TICKET-017 | F — Profile | DONE |
+| TICKET-018 | F — Profile | DONE |
 | TICKET-019 | G — Access Control | DONE |
 | TICKET-020 | G — Access Control | DONE |
-| TICKET-021 | G — Access Control | IMPL — TESTS MISSING |
+| TICKET-021 | G — Access Control | DONE |
 | TICKET-022 | H — Wiring | DONE |
-| TICKET-023 | I — Next.js Cleanup | IN PROGRESS |
+| TICKET-023 | I — Next.js Cleanup | DONE (split into 025-029) |
 
 ---
 
@@ -289,7 +289,7 @@ typecheck and lint clean across all workspaces.
 ## Phase J — Frontend Migration to Express Backend
 
 ### TICKET-024 — Close the backend test gap
-**Status:** PENDING
+**Status:** DONE
 **Summary:** Write the missing suites for TICKET-016/017/018/021 per each ticket's
 original "Done when". `profile.service.computeCompletion` is pure and must be tested
 at 0% / partial / 100%. `markRead` and `deleteDocument`/`addReference` ownership
@@ -299,7 +299,7 @@ checks are Constitution Rule 1 boundaries — cover the forbidden path, not just
 ---
 
 ### TICKET-025 — Google OAuth on the Express backend
-**Status:** IN PROGRESS
+**Status:** DONE
 **Summary:** The web app authenticates ONLY via Google (`providers: [Google]`, single
 "Continue with Google" button). Express supports only email+password. TICKET-023 as
 originally written would have deleted the sole working login path. Adds
@@ -311,7 +311,7 @@ cookie. Requires `GOOGLE_*` env vars and nullable `passwordHash`.
 ---
 
 ### TICKET-026 — Typed API client for the web app
-**Status:** IN PROGRESS
+**Status:** DONE
 **Summary:** Replace the 2-function `lib/api.ts` stub with a typed io-ts client covering
 every `/api/v1` endpoint. Must forward cookies explicitly via `next/headers` on the
 server path — App Router `fetch` does NOT forward them cross-origin automatically —
@@ -322,7 +322,7 @@ never leaks raw backend error text (CLAUDE.md).
 ---
 
 ### TICKET-027 — Migrate landlord pages off Prisma
-**Status:** BLOCKED (needs TICKET-026)
+**Status:** DONE-026)
 **Summary:** `dashboard`, `properties`, `properties/new`, `applicants`,
 `applications/[applicationId]` currently import `@rental-trust/database` directly.
 Move to the API client. Preserve the three UI states (loading/empty/error) per CLAUDE.md.
@@ -330,7 +330,7 @@ Move to the API client. Preserve the three UI states (loading/empty/error) per C
 ---
 
 ### TICKET-028 — Migrate tenant + public pages off Prisma
-**Status:** BLOCKED (needs TICKET-026)
+**Status:** DONE-026)
 **Summary:** `profile`, `applications`, `apply/[slug]`, `apply/[slug]/submit` and the
 server actions `application/document/grant/property/reference/viewDocument`.
 `viewDocument` must keep going through the backend so the `DOCUMENT_VIEWED` AuditEvent
@@ -339,7 +339,7 @@ is still written server-side (Constitution Rule 3).
 ---
 
 ### TICKET-029 — Remove NextAuth
-**Status:** BLOCKED (needs 025, 027, 028)
+**Status:** DONE025, 027, 028)
 **Summary:** Delete `lib/auth.ts`, `auth.ts`, `types/next-auth.d.ts`,
 `app/api/auth/[...nextauth]/`; reduce `middleware.ts` to a `token` cookie-presence
 check; uninstall `next-auth`. 20 files currently reference it.
@@ -386,3 +386,73 @@ corresponding entries in CLAUDE.md's "What Is NOT in MVP" list, which must be up
 - Each provider needs an account, webhook endpoints, and a sandbox before any code runs.
 **Done when:** Credentials provisioned and per-provider verification writes a
 source-attributed, audited record.
+
+---
+
+## Session log — 2026-08-03
+
+Seven PRs merged (#30–#36). `main` moved from `9890083` to the frontend fully
+running on the Express backend. Final: **331 tests** (230 backend + 101 web),
+build/typecheck/lint clean.
+
+### Completed
+TICKET-024 (backend test gap) · 025 (Google OAuth) · 026 (typed API client) ·
+027 (landlord pages) · 028 (tenant + public pages) · 029 (NextAuth removed) ·
+034 (landlord document viewer restored).
+
+TICKET-023 is superseded — as written it would have deleted the only working
+login, since the web app was Google-OAuth-only while Express had email+password
+only. Split into 025–029.
+
+### Defects found and fixed en route
+- **Constitution Rule 2 violation.** `POST /documents/upload-url` and
+  `GET /profile` both returned the raw S3 `storageKey`. The document handler
+  test had *asserted the leak was correct*; the profile handler had no coverage
+  because its fixture used an empty documents array. Fixed at the HTTP boundary;
+  both now assert the key appears nowhere in the serialised body.
+- **Lint was failing at HEAD.** `eslint . --ext .ts` linted emitted `dist/`, and
+  that noise masked 21 real errors in the E2E scaffold.
+- **eslint results depended on cwd.** `parserOptions.project` resolves relative
+  to CWD, so running from the repo root loaded the wrong tsconfig and produced
+  ~20 phantom `no-unsafe-*` errors. Dangerous because the obvious fix is adding
+  `any` casts to a file that was fine.
+- **Build broke while every other check passed.** The API client reads cookies
+  via `await import('next/headers')`; Next's static analysis cannot see through
+  it, so it tried to statically prerender request-dependent pages. Unit tests,
+  typecheck and lint were all green. `force-dynamic` on the root layout.
+- **A dead Revoke button** shipped in ShareCard with no handler — Rule 4 says
+  UI-only revocation is a bug, and GrantManager already did it properly.
+
+---
+
+## Still open
+
+### TICKET-030 — Document verification metadata
+**Status:** PENDING — buildable now, needs no third party
+Designs render every tile with `verified`, `source` and a verified-at timestamp;
+`Document` has none of these. Add them with source attribution per Rule 9.
+
+### TICKET-031 — Third-party verification providers
+**Status:** BLOCKED — external credentials required
+Stripe Identity / Plaid / Equifax. `utils/env.ts` validates 9 vars and fails
+fast; none are provider keys. Equifax needs a commercial data-furnisher
+agreement. **CLAIMED SCOPE CHANGE NOT YET REFLECTED IN CLAUDE.md** — that file
+still lists all three under "What Is NOT in MVP", and states changes to it
+require Fahad's review.
+
+### TICKET-033 — Share links have no backend
+**Status:** PENDING
+`shareLink.ts` is the last web file still using Prisma directly. TEN-108 shipped
+the `ShareLink`/`ShareLinkEvent` models and this action but no Express
+endpoints, so there is nothing to call. Its auth now comes from the backend.
+
+### TICKET-035 — API shape gaps found during migration
+**Status:** PENDING
+- No landlord dashboard-summary endpoint; dashboard and applicants fan out
+  `fetchPropertyApplications` per property (N+1).
+- `PublicPropertyCodec` has no `status`, so the non-ACTIVE listing gate is
+  enforced only server-side on submit.
+- `GrantSummary` has no `applicationId`; the profile page joins grants to
+  applications by `(propertyAddress, landlordName)` — safe only because
+  duplicate applications 409, but a heuristic, not a key.
+- `ApplicationCard` carries no tenant email, so the applicants table dropped it.
