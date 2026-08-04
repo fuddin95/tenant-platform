@@ -1,7 +1,16 @@
-import { redirect } from 'next/navigation'
-import { auth } from '@/auth'
-import { db } from '@rental-trust/database'
-import DocumentViewButton from './DocumentViewButton'
+import { Suspense } from 'react'
+import { redirect, notFound } from 'next/navigation'
+import {
+  fetchCurrentUser,
+  fetchApplicationById,
+  fetchPropertyById,
+  fetchPropertyApplications,
+  ApiUnauthorizedError,
+  ApiForbiddenError,
+  ApiNotFoundError,
+  ApiClientError,
+} from '@/lib/api'
+import { ApplicationStatusBadge } from '@/components/ui/Badge'
 
 const DOC_LABELS: Record<string, string> = {
   GOVERNMENT_ID: 'Government ID',
@@ -12,162 +21,160 @@ const DOC_LABELS: Record<string, string> = {
   CREDIT_REPORT: 'Credit Report',
 }
 
-function grantStatus(grant: { readonly revokedAt: Date | null; readonly expiresAt: Date }): 'ACTIVE' | 'REVOKED' | 'EXPIRED' {
-  if (grant.revokedAt) return 'REVOKED'
-  if (grant.expiresAt <= new Date()) return 'EXPIRED'
-  return 'ACTIVE'
-}
+const clientErrorMessage = (err: unknown): string =>
+  err instanceof ApiClientError ? err.message : 'Something went wrong loading this applicant.'
 
-const STATUS_STYLES: Record<string, string> = {
-  ACTIVE: 'bg-sage/10 text-sage',
-  REVOKED: 'bg-danger-bg text-danger',
-  EXPIRED: 'bg-bg-2 text-fg-3',
+type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly err: unknown }
+
+const attempt = async <T,>(fn: () => Promise<T>): Promise<Result<T>> => {
+  try {
+    return { ok: true, value: await fn() }
+  } catch (err) {
+    return { ok: false, err }
+  }
 }
 
 type Props = {
   readonly params: Promise<{ readonly applicationId: string }>
 }
 
-export default async function ApplicationDocumentsPage({ params }: Props) {
+// Page is a thin shell; the Suspense boundary gives the Server Component
+// tree below a real "loading" state while the HTTP fetches are in flight.
+export default function ApplicationDocumentsPage({ params }: Props) {
+  return (
+    <Suspense fallback={<ApplicationSkeleton />}>
+      <ApplicationContent params={params} />
+    </Suspense>
+  )
+}
+
+async function ApplicationContent({ params }: Props) {
   const { applicationId } = await params
 
-  const session = await auth()
-  if (!session) redirect('/auth/signin')
-  if (session.user.role !== 'LANDLORD') redirect('/auth/signin')
-
-  const landlordId = session.user.userId
-  if (!landlordId) redirect('/auth/signin')
-
-  const application = await db.application.findUnique({
-    where: { id: applicationId },
-    include: {
-      tenant: {
-        include: {
-          profile: {
-            include: { documents: { orderBy: { uploadedAt: 'desc' } } },
-          },
-        },
-      },
-      property: true,
-      accessGrants: { orderBy: { grantedAt: 'desc' }, take: 1 },
-    },
-  })
-
-  if (!application || application.property.landlordId !== landlordId) {
-    redirect('/applicants')
+  const userResult = await attempt(fetchCurrentUser)
+  if (!userResult.ok) {
+    if (userResult.err instanceof ApiUnauthorizedError) redirect('/auth/signin')
+    return <ErrorPanel message={clientErrorMessage(userResult.err)} />
   }
+  if (userResult.value.role !== 'LANDLORD') redirect('/auth/signin')
 
-  const grant = application.accessGrants[0] ?? null
-  const status = grant ? grantStatus(grant) : null
-  const documents = application.tenant.profile?.documents ?? []
+  // A 403 here means "this application belongs to another landlord" — it
+  // must render identically to a 404 so we never confirm to the caller that
+  // the applicationId exists at all (ticket requirement / Constitution
+  // rule 1, tenants own their data).
+  const applicationResult = await attempt(() => fetchApplicationById(applicationId))
+  if (!applicationResult.ok) {
+    if (applicationResult.err instanceof ApiNotFoundError || applicationResult.err instanceof ApiForbiddenError) {
+      notFound()
+    }
+    if (applicationResult.err instanceof ApiUnauthorizedError) redirect('/auth/signin')
+    return <ErrorPanel message={clientErrorMessage(applicationResult.err)} />
+  }
+  const application = applicationResult.value
 
+  // ApplicationDetail (from fetchApplicationById) only carries
+  // id/tenantId/propertyId/submittedAt/updatedAt/status — no tenant name,
+  // no document list, no grant. fetchPropertyApplications for the same
+  // property returns ApplicationCard rows (tenantName, profileCompletion,
+  // missingDocs) that we can match by id for a richer header; property
+  // address/city comes from fetchPropertyById. See the migration report for
+  // the endpoint gap this works around (and can't fully close): there is no
+  // client function exposing an applicant's individual documents or their
+  // access grant to a landlord, so per-document review (previously via
+  // DocumentViewButton) is not available from this page anymore.
+  const detailsResult = await attempt(() =>
+    Promise.all([
+      fetchPropertyById(application.propertyId),
+      fetchPropertyApplications(application.propertyId),
+    ]),
+  )
+  if (!detailsResult.ok) {
+    if (detailsResult.err instanceof ApiNotFoundError || detailsResult.err instanceof ApiForbiddenError) {
+      notFound()
+    }
+    if (detailsResult.err instanceof ApiUnauthorizedError) redirect('/auth/signin')
+    return <ErrorPanel message={clientErrorMessage(detailsResult.err)} />
+  }
+  const [property, applicationCards] = detailsResult.value
+
+  const card = applicationCards.find((c) => c.id === applicationId)
   const dateFormatter = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium' })
 
   return (
     <main className="flex-1 p-8 bg-bg-1">
-      {/* Back link */}
       <a href="/applicants" className="mb-6 inline-flex items-center gap-1 text-sm text-fg-3 hover:text-fg-1">
         ← Back to applicants
       </a>
 
-      {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-fg-1">{application.tenant.name}</h1>
-        <p className="mt-1 text-sm text-fg-2">{application.tenant.email}</p>
+        <h1 className="text-2xl font-semibold text-fg-1">{card?.tenantName ?? 'Applicant'}</h1>
         <p className="mt-1 text-sm text-fg-3">
-          Applied for {application.property.address}, {application.property.city}
+          Applied for {property.address}, {property.city}
+        </p>
+        <p className="mt-1 text-sm text-fg-3">
+          Submitted {dateFormatter.format(new Date(application.submittedAt))}
         </p>
       </div>
 
-      {/* Grant status */}
-      {grant ? (
-        <div className="mb-8 rounded-lg border border-border-1 bg-surface-1 p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-fg-1">Access Grant</h2>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_STYLES[status!]}`}>
-              {status}
-            </span>
-          </div>
-          <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+      {application.status && (
+        <div className="mb-8 flex items-center justify-between rounded-lg border border-border-1 bg-surface-1 p-5">
+          <h2 className="text-sm font-semibold text-fg-1">Application status</h2>
+          <ApplicationStatusBadge status={application.status} />
+        </div>
+      )}
+
+      <div>
+        <h2 className="mb-4 text-lg font-semibold text-fg-1">Documents</h2>
+        {card ? (
+          card.missingDocs.length === 0 ? (
+            <p className="text-sm text-fg-2">
+              All required documents have been submitted ({card.profileCompletion}% complete).
+            </p>
+          ) : (
             <div>
-              <p className="text-fg-3">Granted</p>
-              <p className="text-fg-1">{dateFormatter.format(grant.grantedAt)}</p>
-            </div>
-            <div>
-              <p className="text-fg-3">Expires</p>
-              <p className="text-fg-1">{dateFormatter.format(grant.expiresAt)}</p>
-            </div>
-          </div>
-          {grant.allowedDocs.length > 0 && (
-            <div className="mt-3">
-              <p className="text-sm text-fg-3">Allowed documents</p>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {grant.allowedDocs.map((doc) => (
+              <p className="mb-2 text-sm text-fg-2">
+                Profile {card.profileCompletion}% complete. Missing:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {card.missingDocs.map((doc) => (
                   <span key={doc} className="rounded-full bg-bg-2 px-2.5 py-0.5 text-xs text-fg-2">
                     {DOC_LABELS[doc] ?? doc}
                   </span>
                 ))}
               </div>
             </div>
-          )}
-        </div>
-      ) : (
-        <div className="mb-8 rounded-lg border border-border-1 bg-surface-1 p-5">
-          <p className="text-sm text-fg-2">
-            No active access grant for this applicant. The tenant has not granted you access.
-          </p>
-        </div>
-      )}
-
-      {/* Documents */}
-      <div>
-        <h2 className="mb-4 text-lg font-semibold text-fg-1">Documents</h2>
-        {documents.length === 0 ? (
-          <p className="text-sm text-fg-2">The tenant has not uploaded any documents yet.</p>
+          )
         ) : (
-          <div className="overflow-hidden rounded-lg border border-border-1">
-            <table className="w-full">
-              <thead>
-                <tr className="bg-bg-2">
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-fg-1">Type</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-fg-1">File</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-fg-1">Uploaded</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-fg-1">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {documents.map((doc, i) => {
-                  const isViewable =
-                    status === 'ACTIVE' &&
-                    grant !== null &&
-                    grant.allowedDocs.includes(doc.type)
-
-                  return (
-                    <tr
-                      key={doc.id}
-                      className={`border-b border-border-1 ${i === documents.length - 1 ? 'border-b-0' : ''}`}
-                    >
-                      <td className="px-6 py-4 text-sm text-fg-1">{DOC_LABELS[doc.type] ?? doc.type}</td>
-                      <td className="px-6 py-4 text-sm text-fg-2">{doc.fileName}</td>
-                      <td className="px-6 py-4 text-sm text-fg-2">{dateFormatter.format(doc.uploadedAt)}</td>
-                      <td className="px-6 py-4">
-                        {isViewable ? (
-                          <DocumentViewButton
-                            documentId={doc.id}
-                            grantId={grant.id}
-                            fileName={doc.fileName}
-                          />
-                        ) : (
-                          <span className="text-sm text-fg-3">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          <p className="text-sm text-fg-2">Document status is unavailable.</p>
         )}
+        <p className="mt-4 text-xs text-fg-3">
+          Individual document review isn&apos;t available on this page — the API
+          client has no endpoint exposing an applicant&apos;s documents or access
+          grant to a landlord yet.
+        </p>
+      </div>
+    </main>
+  )
+}
+
+// Inline loading/error states — see dashboard/page.tsx for why these stay
+// local instead of a new components/shared file.
+function ApplicationSkeleton() {
+  return (
+    <main className="flex-1 p-8 bg-bg-1" aria-busy="true" aria-label="Loading applicant">
+      <div className="mb-6 h-4 w-32 animate-pulse rounded-md bg-bg-3" />
+      <div className="mb-6 h-8 w-56 animate-pulse rounded-md bg-bg-3" />
+      <div className="mb-8 h-20 animate-pulse rounded-lg border border-border-1 bg-surface-1" />
+      <div className="h-32 animate-pulse rounded-lg border border-border-1 bg-surface-1" />
+    </main>
+  )
+}
+
+function ErrorPanel({ message }: { readonly message: string }) {
+  return (
+    <main className="flex-1 p-8 bg-bg-1">
+      <div className="rounded-lg border border-danger bg-danger-bg p-6 text-sm text-danger" role="alert">
+        {message}
       </div>
     </main>
   )
