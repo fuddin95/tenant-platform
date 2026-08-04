@@ -1,22 +1,15 @@
-import { auth } from '@/auth';
-import { db } from '@rental-trust/database';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { ApplicationStatusBadge } from '@/components/ui/Badge';
+import { AccessGrantBadge } from '@/components/ui/Badge';
+import { fetchCurrentUser, fetchMyApplications, ApiUnauthorizedError } from '@/lib/api';
 
 export default async function TenantApplicationsPage() {
-  const session = await auth();
-  if (!session) redirect('/auth/signin');
-
-  const applications = await db.application.findMany({
-    where: { tenantId: session.user.userId },
-    orderBy: { submittedAt: 'desc' },
-    include: {
-      property: {
-        select: { address: true, city: true, bedrooms: true, rent: true },
-      },
-    },
+  await fetchCurrentUser().catch((err: unknown) => {
+    if (err instanceof ApiUnauthorizedError) redirect('/auth/signin');
+    throw err; // unexpected — let the (tenant) segment's error.tsx handle it
   });
+
+  const applications = await fetchMyApplications();
 
   if (applications.length === 0) {
     return (
@@ -58,24 +51,18 @@ export default async function TenantApplicationsPage() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 {/* Property info */}
                 <div className="flex-1">
-                  <h3 className="font-semibold text-fg-1">{app.property.address}</h3>
-                  <p className="mt-1 text-sm text-fg-2">{app.property.city}</p>
-                  <p className="mt-1 text-xs text-fg-3">
-                    {app.property.bedrooms} bed · {new Intl.NumberFormat('en-CA', {
-                      style: 'currency',
-                      currency: 'CAD',
-                    }).format(Number(app.property.rent))}/mo
-                  </p>
+                  <h3 className="font-semibold text-fg-1">{app.propertyAddress}</h3>
+                  <p className="mt-1 text-sm text-fg-2">{app.landlordName}</p>
                 </div>
 
-                {/* Submitted date and status */}
+                {/* Submitted date and access status */}
                 <div className="flex flex-col items-start gap-2 sm:items-end">
                   <div className="text-sm text-fg-2">
                     {new Intl.DateTimeFormat('en-CA', {
                       dateStyle: 'medium',
-                    }).format(app.submittedAt)}
+                    }).format(new Date(app.submittedAt))}
                   </div>
-                  <ApplicationStatusBadge status={app.status} />
+                  <AccessGrantBadge status={app.grantStatus} />
                 </div>
               </div>
             </div>

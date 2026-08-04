@@ -1,10 +1,16 @@
-import { auth } from '@/auth';
-import { db } from '@rental-trust/database';
 import { redirect } from 'next/navigation';
 import ProfileForm from '@/components/tenant/ProfileForm';
 import DocumentUploadButton from '@/components/tenant/DocumentUploadButton';
 import GrantManager from '@/components/tenant/GrantManager';
 import type { ApplicationData } from '@/components/tenant/GrantManager';
+import {
+  fetchCurrentUser,
+  fetchProfile,
+  fetchMyApplications,
+  fetchGrants,
+  ApiNotFoundError,
+  ApiUnauthorizedError,
+} from '@/lib/api';
 
 const DOC_LABELS: Record<string, string> = {
   GOVERNMENT_ID: 'Government ID',
@@ -16,34 +22,46 @@ const DOC_LABELS: Record<string, string> = {
 };
 
 async function TenantProfilePage() {
-  const session = await auth();
-  if (!session) redirect('/auth/signin');
+  const user = await fetchCurrentUser().catch((err: unknown) => {
+    if (err instanceof ApiUnauthorizedError) redirect('/auth/signin');
+    throw err; // unexpected — let the (tenant) segment's error.tsx handle it
+  });
 
-  const [profile, applications] = await Promise.all([
-    db.profile.findUnique({
-      where: { tenantId: session.user.userId },
-      include: { documents: true, references: true },
-    }),
-    db.application.findMany({
-      where: { tenantId: session.user.userId },
-      orderBy: { submittedAt: 'desc' },
-      include: {
-        property: { select: { address: true, city: true } },
-        accessGrants: { orderBy: { grantedAt: 'desc' } },
-      },
-    }),
-  ]);
+  // GET /profile 404s until the tenant has a Profile row (created lazily by
+  // the first document upload or reference add) — that's the "empty"
+  // profile case, same as the old `db.profile.findUnique` returning null.
+  const profile = await fetchProfile().catch((err: unknown) => {
+    if (err instanceof ApiNotFoundError) return null;
+    throw err;
+  });
 
+  // GrantManager needs applications grouped with their grants. The typed
+  // client only exposes these as two separate flat lists — see migration
+  // report for why, and the caveat on the join below.
+  const [applications, grants] = await Promise.all([fetchMyApplications(), fetchGrants()]);
+
+  // NOTE: GrantSummary (fetchGrants) does not carry an applicationId, so
+  // grants are joined back to their application by (propertyAddress,
+  // landlordName). This is safe today because the backend rejects a
+  // second application to the same property with a 409 (see
+  // lib/actions/application.ts), making that pair unique per tenant — but
+  // it's a heuristic bridge, not a real foreign key. Flagged in the
+  // migration report as something a future ticket should close by adding
+  // applicationId to GrantSummary or nesting grants under
+  // fetchMyApplications.
   const applicationData: readonly ApplicationData[] = applications.map((app) => ({
     id: app.id,
-    property: app.property,
-    grants: app.accessGrants.map((g) => ({
-      id: g.id,
-      grantedAt: g.grantedAt.toISOString(),
-      expiresAt: g.expiresAt.toISOString(),
-      revokedAt: g.revokedAt?.toISOString() ?? null,
-      allowedDocs: g.allowedDocs,
-    })),
+    propertyAddress: app.propertyAddress,
+    landlordName: app.landlordName,
+    grants: grants
+      .filter((g) => g.propertyAddress === app.propertyAddress && g.landlordName === app.landlordName)
+      .map((g) => ({
+        id: g.id,
+        grantedAt: g.grantedAt,
+        expiresAt: g.expiresAt,
+        allowedDocs: g.allowedDocs,
+        status: g.status,
+      })),
   }));
 
   const uploadedDocTypes = [...new Set((profile?.documents ?? []).map((d) => d.type))];
@@ -62,7 +80,7 @@ async function TenantProfilePage() {
         <div className="mx-auto max-w-4xl">
           <div className="mb-8">
             <h1 className="text-2xl font-semibold text-fg-1">My Profile</h1>
-            <p className="mt-1 text-sm text-fg-2">{session.user.email}</p>
+            <p className="mt-1 text-sm text-fg-2">{user.email}</p>
           </div>
           <div className="mb-4">
             <DocumentUploadButton />
@@ -86,7 +104,7 @@ async function TenantProfilePage() {
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-2xl font-semibold text-fg-1">My Profile</h1>
-          <p className="mt-1 text-sm text-fg-2">{session.user.email}</p>
+          <p className="mt-1 text-sm text-fg-2">{user.email}</p>
         </div>
 
         {/* Completion bar */}
@@ -144,7 +162,7 @@ async function TenantProfilePage() {
                       <td className="px-6 py-4 text-sm text-fg-2">
                         {new Intl.DateTimeFormat('en-CA', {
                           dateStyle: 'medium',
-                        }).format(doc.uploadedAt)}
+                        }).format(new Date(doc.uploadedAt))}
                       </td>
                     </tr>
                   ))}

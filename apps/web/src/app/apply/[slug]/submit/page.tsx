@@ -1,7 +1,6 @@
-import { auth } from '@/auth'
-import { db } from '@rental-trust/database'
 import { redirect, notFound } from 'next/navigation'
 import SubmitForm from './SubmitForm'
+import { fetchCurrentUser, fetchPublicPropertyByApplySlug, ApiNotFoundError, ApiUnauthorizedError } from '@/lib/api'
 
 type PageParams = {
   readonly params: {
@@ -10,30 +9,22 @@ type PageParams = {
 }
 
 const SubmitPage = async ({ params }: PageParams) => {
-  const session = await auth()
-  if (!session) redirect('/auth/signin')
-  if (session.user.role !== 'TENANT') redirect('/auth/signin')
-
-  const property = await db.property.findUnique({
-    where: { applySlug: params.slug },
-    select: {
-      id: true,
-      address: true,
-      city: true,
-      bedrooms: true,
-      rent: true,
-    },
+  const user = await fetchCurrentUser().catch((err: unknown) => {
+    if (err instanceof ApiUnauthorizedError) redirect('/auth/signin')
+    throw err
   })
+  if (user.role !== 'TENANT') redirect('/auth/signin')
 
-  if (!property) {
-    notFound()
-  }
+  const property = await fetchPublicPropertyByApplySlug(params.slug).catch((err: unknown) => {
+    if (err instanceof ApiNotFoundError) notFound()
+    throw err
+  })
 
   const formatter = new Intl.NumberFormat('en-CA', {
     style: 'currency',
     currency: 'CAD',
   })
-  const formattedRent = formatter.format(Number(property.rent))
+  const formattedRent = formatter.format(property.rent)
 
   return (
     <div className="flex-1 flex items-center justify-center px-4 py-12">
@@ -66,7 +57,7 @@ const SubmitPage = async ({ params }: PageParams) => {
           </p>
 
           {/* Form */}
-          <SubmitForm propertyId={property.id} />
+          <SubmitForm applySlug={params.slug} />
         </div>
       </div>
     </div>

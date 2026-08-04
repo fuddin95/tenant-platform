@@ -1,42 +1,25 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment */
 import { requestUploadAction } from '../document'
 
-jest.mock('@/auth', () => ({
-  auth: jest.fn(),
-}))
+// This action no longer touches Prisma, S3, or crypto directly — it
+// validates input and delegates to POST /documents/upload-url via the
+// typed client. Profile upsert, Document row creation, and storage-key
+// generation now happen entirely backend-side (Constitution Rule 2:
+// storageKey never reaches this function — DocumentUploadUrlCodec strips
+// it at the HTTP boundary before it's even decoded here).
+import type * as ApiModule from '@/lib/api'
 
-jest.mock('@rental-trust/database', () => ({
-  db: {
-    profile: { upsert: jest.fn() },
-    document: { create: jest.fn() },
-  },
-}))
+jest.mock('@/lib/api', () => {
+  const actual = jest.requireActual<typeof ApiModule>('@/lib/api')
+  return {
+    ...actual,
+    requestDocumentUploadUrl: jest.fn(),
+  }
+})
 
-jest.mock('@aws-sdk/client-s3', () => ({
-  S3Client: jest.fn().mockImplementation(() => ({})),
-  PutObjectCommand: jest.fn().mockImplementation((input: unknown) => ({ input })),
-}))
+import { requestDocumentUploadUrl, ApiForbiddenError, ApiUnauthorizedError, ApiValidationError } from '@/lib/api'
 
-jest.mock('@aws-sdk/s3-request-presigner', () => ({
-  getSignedUrl: jest.fn().mockResolvedValue('https://s3.example.com/presigned'),
-}))
-
-jest.mock('next/navigation', () => ({
-  redirect: jest.fn(),
-}))
-
-jest.mock('crypto', () => ({
-  randomBytes: jest.fn().mockReturnValue(Buffer.from('abcdef1234567890', 'hex')),
-}))
-
-import { auth } from '@/auth'
-import { db } from '@rental-trust/database'
-
-const mockAuth = jest.mocked(auth)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockProfileUpsert = jest.mocked(db.profile.upsert)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockDocumentCreate = jest.mocked(db.document.create)
+const mockRequestDocumentUploadUrl = jest.mocked(requestDocumentUploadUrl)
 
 const validInput = {
   type: 'GOVERNMENT_ID' as const,
@@ -45,65 +28,65 @@ const validInput = {
   sizeBytes: 1024 * 1024,
 }
 
-const tenantSession = {
-  user: { userId: 'tenant-123', role: 'TENANT' as const, email: 'tenant@example.com' },
-  expires: '2099-01-01',
-}
-
 describe('requestUploadAction', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-explicit-any
-    ;(mockProfileUpsert as jest.MockedFunction<any>).mockResolvedValue({ id: 'profile-abc' })
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-explicit-any
-    ;(mockDocumentCreate as jest.MockedFunction<any>).mockResolvedValue({ id: 'doc-xyz' })
+    mockRequestDocumentUploadUrl.mockResolvedValue({ uploadUrl: 'https://s3.example.com/presigned', documentId: 'doc-xyz' })
   })
 
-  it('returns { error } when session is missing', async () => {
-    mockAuth.mockResolvedValue(null as never)
+  it('returns { error } when the backend returns 401 (unauthenticated)', async () => {
+    mockRequestDocumentUploadUrl.mockRejectedValue(new ApiUnauthorizedError('unauthenticated'))
     const result = await requestUploadAction(validInput)
     expect(result).toEqual({ error: 'Not authenticated.' })
   })
 
-  it('returns { error } when role is not TENANT', async () => {
-    mockAuth.mockResolvedValue({
-      user: { userId: 'landlord-1', role: 'LANDLORD' as const, email: 'landlord@example.com' },
-      expires: '2099-01-01',
-    } as never)
+  it('returns { error } when the backend returns 403 (wrong role)', async () => {
+    mockRequestDocumentUploadUrl.mockRejectedValue(new ApiForbiddenError('Only tenants can upload documents.'))
     const result = await requestUploadAction(validInput)
     expect(result).toEqual({ error: 'Only tenants can upload documents.' })
   })
 
-  it('returns { error } when file exceeds 10 MB', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
+  it('returns { error } when file exceeds 10 MB (client-side pre-check, never calls the backend)', async () => {
     const result = await requestUploadAction({ ...validInput, sizeBytes: 10 * 1024 * 1024 + 1 })
     expect(result).toEqual({ error: 'File exceeds 10 MB limit.' })
+    expect(mockRequestDocumentUploadUrl).not.toHaveBeenCalled()
   })
 
   it('returns { uploadUrl, documentId } on happy path', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
     const result = await requestUploadAction(validInput)
     expect(result).toEqual({ uploadUrl: 'https://s3.example.com/presigned', documentId: 'doc-xyz' })
   })
 
   it('never includes storageKey in the return value', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
     const result = await requestUploadAction(validInput)
     expect(result).not.toHaveProperty('storageKey')
   })
 
-  it('returns { error } when input fails Zod validation', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    const result = await requestUploadAction({ type: 'INVALID_TYPE' as never, fileName: '', mimeType: '', sizeBytes: -1 })
+  it('returns { error } when input fails Zod validation, without calling the backend', async () => {
+    const result = await requestUploadAction({ type: 'INVALID_TYPE', fileName: '', mimeType: '', sizeBytes: -1 })
     expect(result).toHaveProperty('error')
+    expect(mockRequestDocumentUploadUrl).not.toHaveBeenCalled()
   })
 
-  it('upserts profile and creates document record on happy path', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
+  it('rejects a mimeType the backend does not accept (e.g. image/webp), without calling the backend', async () => {
+    const result = await requestUploadAction({ ...validInput, mimeType: 'image/webp' })
+    expect(result).toHaveProperty('error')
+    expect(mockRequestDocumentUploadUrl).not.toHaveBeenCalled()
+  })
+
+  it('surfaces the backend validation message on a 400/422', async () => {
+    mockRequestDocumentUploadUrl.mockRejectedValue(new ApiValidationError('File exceeds the allowed size.', 422))
+    const result = await requestUploadAction(validInput)
+    expect(result).toEqual({ error: 'File exceeds the allowed size.' })
+  })
+
+  it('calls requestDocumentUploadUrl with the validated payload', async () => {
     await requestUploadAction(validInput)
-    expect(mockProfileUpsert).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 'tenant-123' } }))
-    expect(mockDocumentCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ type: 'GOVERNMENT_ID', fileName: 'id.pdf' }) })
-    )
+    expect(mockRequestDocumentUploadUrl).toHaveBeenCalledWith({
+      type: 'GOVERNMENT_ID',
+      fileName: 'id.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1024 * 1024,
+    })
   })
 })

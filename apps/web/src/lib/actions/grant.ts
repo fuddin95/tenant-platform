@@ -1,9 +1,8 @@
 'use server'
 
 import { z } from 'zod'
-import { db } from '@rental-trust/database'
-import { auth } from '@/auth'
 import { revalidatePath } from 'next/cache'
+import { createGrant, revokeGrant, ApiClientError, ApiUnauthorizedError } from '@/lib/api'
 
 const DOC_TYPES = [
   'GOVERNMENT_ID',
@@ -23,22 +22,41 @@ const CreateGrantSchema = z.object({
 })
 
 const RevokeGrantSchema = z.object({
+  applicationId: z.string().min(1),
   grantId: z.string().min(1),
 })
 
 export type GrantActionState = { readonly error: string } | { readonly success: true } | null
 
+/**
+ * api.ts's typed errors already carry safe, user-facing `.message` text
+ * for every 4xx (the backend's AppError classes produce it) and a fixed
+ * generic string for 5xx/network/decode failures — so passing `.message`
+ * straight through never leaks raw backend text. This just adds a
+ * friendlier string for the 401 case, which api.ts renders as a generic
+ * "request could not be completed" message that reads oddly here.
+ */
+const friendlyError = (err: unknown, fallback: string): string => {
+  if (err instanceof ApiUnauthorizedError) return 'Not authenticated.'
+  if (err instanceof ApiClientError) return err.message
+  return fallback
+}
+
+/**
+ * Creates a new AccessGrant scoped to one application.
+ *
+ * CONSTITUTION-CRITICAL: this used to write the `accessGrant` row and the
+ * ACCESS_GRANTED AuditEvent directly against Prisma, after re-checking
+ * application ownership itself. All of that is now the backend's job: POST
+ * /applications/:applicationId/grants (apps/backend) re-verifies the
+ * caller is the owning tenant and writes the audit row server-side
+ * (Constitution Rule 3). This action never touches the database and never
+ * writes an audit row.
+ */
 export async function createGrantAction(
   _prev: GrantActionState,
   formData: FormData,
 ): Promise<GrantActionState> {
-  const session = await auth()
-  if (!session) return { error: 'Not authenticated.' }
-  if (session.user.role !== 'TENANT') return { error: 'Only tenants can share documents.' }
-
-  const tenantId = session.user.userId
-  if (!tenantId) return { error: 'Not authenticated.' }
-
   const parsed = CreateGrantSchema.safeParse({
     applicationId: formData.get('applicationId'),
     allowedDocs: formData.getAll('allowedDocs'),
@@ -53,68 +71,44 @@ export async function createGrantAction(
   if (isNaN(expiryDate.getTime())) return { error: 'Invalid expiry date.' }
   if (expiryDate <= new Date()) return { error: 'Expiry date must be in the future.' }
 
-  const application = await db.application.findUnique({ where: { id: applicationId } })
-  if (!application || application.tenantId !== tenantId) return { error: 'Application not found.' }
-
-  const grant = await db.accessGrant.create({
-    data: { applicationId, expiresAt: expiryDate, allowedDocs },
-  })
-
-  // Constitution Rule 3: every access event is logged
-  await db.auditEvent.create({
-    data: {
-      accessGrantId: grant.id,
-      eventType: 'ACCESS_GRANTED',
-      actorId: tenantId,
-      actorType: 'TENANT',
-      metadata: { allowedDocs },
-    },
-  })
+  try {
+    await createGrant(applicationId, { allowedDocs, expiresAt: expiryDate.toISOString() })
+  } catch (err) {
+    return { error: friendlyError(err, 'Failed to grant access. Please try again.') }
+  }
 
   revalidatePath('/profile')
   return { success: true }
 }
 
+/**
+ * Revokes an AccessGrant.
+ *
+ * CONSTITUTION-CRITICAL (Rule 4 — revocation is immediate, absolute, and
+ * backend-enforced; UI-only revocation is a bug): this used to check
+ * ownership, set `revokedAt`, and write the ACCESS_REVOKED AuditEvent
+ * directly against Prisma. DELETE
+ * /applications/:applicationId/grants/:grantId (apps/backend) now owns all
+ * of that — ownership check, setting `revokedAt` server-side, and the
+ * audit write. This action never touches the database.
+ */
 export async function revokeGrantAction(
   _prev: GrantActionState,
   formData: FormData,
 ): Promise<GrantActionState> {
-  const session = await auth()
-  if (!session) return { error: 'Not authenticated.' }
-  if (session.user.role !== 'TENANT') return { error: 'Only tenants can revoke access.' }
-
-  const tenantId = session.user.userId
-  if (!tenantId) return { error: 'Not authenticated.' }
-
-  const parsed = RevokeGrantSchema.safeParse({ grantId: formData.get('grantId') })
+  const parsed = RevokeGrantSchema.safeParse({
+    applicationId: formData.get('applicationId'),
+    grantId: formData.get('grantId'),
+  })
   if (!parsed.success) return { error: 'Invalid request.' }
 
-  const { grantId } = parsed.data
+  const { applicationId, grantId } = parsed.data
 
-  const grant = await db.accessGrant.findUnique({
-    where: { id: grantId },
-    include: { application: { select: { tenantId: true } } },
-  })
-
-  if (!grant) return { error: 'Grant not found.' }
-  if (grant.application.tenantId !== tenantId) return { error: 'Access denied.' }
-  // Constitution Rule 4: revocation is immediate and absolute
-  if (grant.revokedAt !== null) return { error: 'Grant already revoked.' }
-
-  await db.accessGrant.update({
-    where: { id: grantId },
-    data: { revokedAt: new Date(), revokedBy: tenantId },
-  })
-
-  await db.auditEvent.create({
-    data: {
-      accessGrantId: grantId,
-      eventType: 'ACCESS_REVOKED',
-      actorId: tenantId,
-      actorType: 'TENANT',
-      metadata: { grantId },
-    },
-  })
+  try {
+    await revokeGrant(applicationId, grantId)
+  } catch (err) {
+    return { error: friendlyError(err, 'Failed to revoke access. Please try again.') }
+  }
 
   revalidatePath('/profile')
   return { success: true }

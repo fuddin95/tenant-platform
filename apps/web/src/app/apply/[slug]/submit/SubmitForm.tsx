@@ -5,15 +5,15 @@ import Button from '@/components/ui/Button'
 import { submitApplicationAction } from '@/lib/actions/application'
 
 type SubmitFormProps = {
-  readonly propertyId: string
+  readonly applySlug: string
 }
 
-export default function SubmitForm({ propertyId }: SubmitFormProps) {
+export default function SubmitForm({ applySlug }: SubmitFormProps) {
   const [state, formAction] = useFormState(submitApplicationAction, null)
 
   return (
     <form action={formAction} className="space-y-4">
-      <input type="hidden" name="propertyId" value={propertyId} />
+      <input type="hidden" name="applySlug" value={applySlug} />
 
       {state?.error && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-md text-sm">

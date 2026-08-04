@@ -1,7 +1,7 @@
-import { db } from '@rental-trust/database';
 import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import Button from '@/components/ui/Button';
+import { fetchPublicPropertyByApplySlug, ApiNotFoundError } from '@/lib/api';
 
 type PageParams = {
   readonly params: {
@@ -10,30 +10,18 @@ type PageParams = {
 };
 
 const ApplyPage = async ({ params }: PageParams) => {
-  const property = await db.property.findUnique({
-    where: { applySlug: params.slug },
-    select: {
-      id: true,
-      address: true,
-      city: true,
-      bedrooms: true,
-      rent: true,
-      status: true,
-      applySlug: true,
-    },
+  // PUBLIC route — no session required. GET /properties/apply/:slug is the
+  // one endpoint on the typed client that doesn't need auth.
+  const property = await fetchPublicPropertyByApplySlug(params.slug).catch((err: unknown) => {
+    if (err instanceof ApiNotFoundError) notFound();
+    throw err; // unexpected — let the route's error.tsx boundary handle it
   });
-
-  if (!property) {
-    notFound();
-  }
-
-  const isActive = property.status === 'ACTIVE';
 
   const formatter = new Intl.NumberFormat('en-CA', {
     style: 'currency',
     currency: 'CAD',
   });
-  const formattedRent = formatter.format(Number(property.rent));
+  const formattedRent = formatter.format(property.rent);
 
   return (
     <div className="flex-1 flex items-center justify-center px-4 py-12">
@@ -56,25 +44,23 @@ const ApplyPage = async ({ params }: PageParams) => {
             {property.bedrooms} {property.bedrooms === 1 ? 'bedroom' : 'bedrooms'} · {formattedRent}/mo
           </p>
 
-          {/* Apply section */}
-          {isActive ? (
-            <div className="space-y-4">
-              <Link href={`/apply/${params.slug}/submit`} className="block">
-                <Button variant="primary" className="w-full">
-                  Apply for this property
-                </Button>
-              </Link>
-              <p className="text-center text-fg-3 text-sm">
-                You&apos;ll need to sign in to complete your application.
-              </p>
-            </div>
-          ) : (
-            <div className="bg-bg-2 border border-border-1 rounded-md p-4">
-              <p className="text-fg-2">
-                This property is no longer accepting applications.
-              </p>
-            </div>
-          )}
+          {/* Apply section — PublicPropertyCodec does not carry `status`,
+              so this can no longer gate on ACTIVE/FILLED/INACTIVE the way
+              the previous Prisma-backed version did. See migration report:
+              the backend's public apply-slug lookup would need to either
+              expose status or 404 non-ACTIVE listings for this branch to
+              come back. Until then, submitApplication's own server-side
+              validation is the enforcement point for unavailable listings. */}
+          <div className="space-y-4">
+            <Link href={`/apply/${params.slug}/submit`} className="block">
+              <Button variant="primary" className="w-full">
+                Apply for this property
+              </Button>
+            </Link>
+            <p className="text-center text-fg-3 text-sm">
+              You&apos;ll need to sign in to complete your application.
+            </p>
+          </div>
         </div>
       </div>
     </div>
