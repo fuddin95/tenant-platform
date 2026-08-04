@@ -7,21 +7,21 @@ interface BadgeProps {
   readonly children: React.ReactNode;
 }
 
+/**
+ * Badge renders the design system's `.pill` family (globals.css) rather than
+ * ad-hoc Tailwind colours, so status chips pick up the glass treatment,
+ * backdrop blur and inset highlight that every other surface has. `.pill`
+ * alone is the neutral variant; the modifiers tint it.
+ */
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
-  success: 'bg-sage-light text-sage',
-  warning: 'bg-warn-bg text-warn',
-  danger: 'bg-danger-bg text-danger',
-  neutral: 'bg-bg-3 text-fg-2',
+  success: 'pill pill-sage',
+  warning: 'pill pill-cream',
+  danger: 'pill pill-danger',
+  neutral: 'pill',
 };
 
 export function Badge({ variant, children }: BadgeProps) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${VARIANT_CLASSES[variant]}`}
-    >
-      {children}
-    </span>
-  );
+  return <span className={VARIANT_CLASSES[variant]}>{children}</span>;
 }
 
 // ---------------------------------------------------------------------------

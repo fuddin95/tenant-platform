@@ -2174,3 +2174,14 @@ footer {
   box-shadow: var(--glass-shadow-lg);
   border-radius: var(--radius-xl);
 }
+
+/* The design file's pill family has no danger variant — nothing in the
+   designs is ever in a failed state. Revoked access and declined
+   applications both need one. */
+.pill-danger {
+  background:
+    linear-gradient(180deg, rgba(255,255,255,0.25), rgba(255,255,255,0) 60%),
+    var(--color-danger-bg);
+  color: var(--color-danger);
+  border-color: rgba(255,255,255,0.35);
+}
