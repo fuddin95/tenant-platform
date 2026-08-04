@@ -176,8 +176,19 @@ const ApplicationDetailBaseCodec = t.type({
   submittedAt: t.string,
   updatedAt: t.string,
 });
+// The active consent record governing document access. Null once the tenant
+// revokes. Without this the landlord has no grantId and cannot open any
+// document, since the viewer needs one to write DOCUMENT_VIEWED (Rule 3).
+export const ApplicationGrantCodec = t.type({
+  id: t.string,
+  expiresAt: t.string,
+  allowedDocs: t.array(DocumentTypeCodec),
+});
+export type ApplicationGrant = t.TypeOf<typeof ApplicationGrantCodec>;
+
 export const ApplicationDetailCodec = t.intersection([
   ApplicationDetailBaseCodec,
+  t.type({ grant: t.union([ApplicationGrantCodec, t.null]) }),
   t.partial({ status: ApplicationStatusCodec }),
 ]);
 export type ApplicationDetail = t.TypeOf<typeof ApplicationDetailCodec>;
@@ -317,3 +328,18 @@ export const NotificationCodec = t.type({
   createdAt: t.string,
 });
 export type Notification = t.TypeOf<typeof NotificationCodec>;
+
+// GET /documents?grantId= — metadata for the documents a grant actually shares.
+// storageKey is absent by construction: the backend strips it and t.exact drops
+// it on decode, so a server regression still cannot leak an S3 key (Rule 2).
+export const GrantedDocumentCodec = t.exact(
+  t.type({
+    id: t.string,
+    type: DocumentTypeCodec,
+    fileName: t.string,
+    mimeType: t.string,
+    sizeBytes: t.number,
+    uploadedAt: t.string,
+  }),
+);
+export type GrantedDocument = t.TypeOf<typeof GrantedDocumentCodec>;

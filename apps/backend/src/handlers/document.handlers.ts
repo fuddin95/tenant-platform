@@ -19,9 +19,14 @@ const GetViewUrlQuerySchema = z.object({
   grantId: z.string().min(1),
 });
 
+const ListForGrantQuerySchema = z.object({
+  grantId: z.string().min(1),
+});
+
 export type DocumentHandlers = {
   getUploadUrl: RequestHandler;
   getViewUrl: RequestHandler;
+  listForGrant: RequestHandler;
 };
 
 export const makeDocumentHandlers = (service: DocumentService): DocumentHandlers => ({
@@ -48,5 +53,15 @@ export const makeDocumentHandlers = (service: DocumentService): DocumentHandlers
     }
     const result = await service.getViewUrl(req.params.documentId, query.data.grantId, req.user.sub);
     res.json(result);
+  }),
+
+  listForGrant: asyncHandler(async (req, res) => {
+    const query = ListForGrantQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      throw new ValidationError('grantId query parameter is required');
+    }
+    // The service already returns a storageKey-free projection (Rule 2).
+    const documents = await service.listForGrant(query.data.grantId, req.user.sub);
+    res.json(documents);
   }),
 });

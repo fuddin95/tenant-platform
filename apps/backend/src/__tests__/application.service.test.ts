@@ -62,6 +62,7 @@ describe('makeApplicationService', () => {
     grantRepo = {
       findByTenant: jest.fn(),
       findById: jest.fn(),
+      findLatestByApplicationId: jest.fn(),
       create: jest.fn(),
       revoke: jest.fn(),
     };
@@ -214,7 +215,39 @@ describe('makeApplicationService', () => {
       const result = await service.getForLandlord('app-1', LANDLORD_ID);
 
       expect(result).toHaveProperty('status');
-      expect(result).toEqual(mockApplication);
+      expect(result).toEqual({ ...mockApplication, grant: null });
+    });
+
+    // TICKET-034: without the grant the landlord has no grantId, so the
+    // document viewer cannot function at all.
+    it('exposes the active grant so documents can be requested', async () => {
+      appRepo.findById.mockResolvedValue(mockApplication);
+      propRepo.findById.mockResolvedValue(mockProperty);
+      const expiresAt = new Date(Date.now() + 3600 * 1000);
+      grantRepo.findLatestByApplicationId.mockResolvedValue({
+        id: 'grant-1',
+        expiresAt,
+        allowedDocs: ['GOVERNMENT_ID'],
+      } as unknown as Awaited<ReturnType<IGrantRepository['findLatestByApplicationId']>>);
+
+      const result = await service.getForLandlord('app-1', LANDLORD_ID);
+
+      expect(result.grant).toEqual({
+        id: 'grant-1',
+        expiresAt,
+        allowedDocs: ['GOVERNMENT_ID'],
+      });
+    });
+
+    it('reports no grant once the tenant has revoked', async () => {
+      appRepo.findById.mockResolvedValue(mockApplication);
+      propRepo.findById.mockResolvedValue(mockProperty);
+      // the repository filters revoked grants out entirely (Rule 4)
+      grantRepo.findLatestByApplicationId.mockResolvedValue(null);
+
+      const result = await service.getForLandlord('app-1', LANDLORD_ID);
+
+      expect(result.grant).toBeNull();
     });
 
     it('throws NotFoundError when application does not exist', async () => {

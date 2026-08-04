@@ -68,8 +68,10 @@ import {
   ProfileCodec,
   TenantReferenceCodec,
   NotificationCodec,
+  GrantedDocumentCodec,
 } from '@/types/codecs';
 import type {
+  GrantedDocument,
   Role,
   SafeUser,
   Property,
@@ -440,6 +442,14 @@ export type UploadUrlInput = {
 /** storageKey is stripped from the decoded result — see DocumentUploadUrlCodec. */
 export const requestDocumentUploadUrl = (data: UploadUrlInput): Promise<DocumentUploadUrl> =>
   requestJson(DocumentUploadUrlCodec, '/documents/upload-url', { method: 'POST', body: data });
+
+/**
+ * Documents a grant shares with the requesting landlord. The backend runs the
+ * same guard chain as the viewer (revocation, expiry, ownership, allowedDocs),
+ * so this cannot be used to enumerate documents around the view guard.
+ */
+export const fetchGrantDocuments = (grantId: string): Promise<readonly GrantedDocument[]> =>
+  requestJson(t.array(GrantedDocumentCodec), `/documents?grantId=${encodeURIComponent(grantId)}`);
 
 export const fetchDocumentViewUrl = (
   documentId: string,

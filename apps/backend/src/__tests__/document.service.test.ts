@@ -222,4 +222,76 @@ describe('makeDocumentService', () => {
       await expect(service.getViewUrl(DOCUMENT_ID, GRANT_ID, LANDLORD_ID)).rejects.toThrow(ForbiddenError);
     });
   });
+
+  // TICKET-034. Listing is how a landlord discovers document ids, so it must be
+  // gated exactly as tightly as viewing — otherwise it becomes a way to
+  // enumerate a tenant's documents around the view guard.
+  describe('listForGrant', () => {
+    beforeEach(() => {
+      mockGrantRepo.findById.mockResolvedValue(activeGrant);
+      mockProfileRepo.findByTenantId.mockResolvedValue({
+        id: PROFILE_ID,
+        tenantId: TENANT_ID,
+      } as Awaited<ReturnType<IProfileRepository['findByTenantId']>>);
+      mockDocumentRepo.findByProfileId.mockResolvedValue([baseDocument]);
+    });
+
+    it('returns the shared documents without ever exposing storageKey', async () => {
+      const result = await service.listForGrant(GRANT_ID, LANDLORD_ID);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).not.toHaveProperty('storageKey');
+      expect(JSON.stringify(result)).not.toContain('tenants/tenant-1');
+      expect(result[0]).toMatchObject({ id: DOCUMENT_ID, fileName: 'passport.pdf' });
+    });
+
+    it('omits documents the tenant did not consent to share', async () => {
+      mockDocumentRepo.findByProfileId.mockResolvedValue([
+        baseDocument,
+        { ...baseDocument, id: 'doc-2', type: 'CREDIT_REPORT' },
+      ]);
+
+      const result = await service.listForGrant(GRANT_ID, LANDLORD_ID);
+
+      // activeGrant.allowedDocs is ['GOVERNMENT_ID'] only.
+      expect(result.map((d) => d.id)).toEqual([DOCUMENT_ID]);
+    });
+
+    it('throws ForbiddenError when the grant is revoked', async () => {
+      mockGrantRepo.findById.mockResolvedValue({ ...activeGrant, revokedAt: new Date() });
+
+      await expect(service.listForGrant(GRANT_ID, LANDLORD_ID)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('throws ForbiddenError when the grant has expired', async () => {
+      mockGrantRepo.findById.mockResolvedValue({
+        ...activeGrant,
+        expiresAt: new Date(Date.now() - 1000),
+      });
+
+      await expect(service.listForGrant(GRANT_ID, LANDLORD_ID)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('throws ForbiddenError for a landlord who does not own the property', async () => {
+      await expect(service.listForGrant(GRANT_ID, 'landlord-other')).rejects.toThrow(ForbiddenError);
+    });
+
+    it('throws ForbiddenError when the grant does not exist', async () => {
+      mockGrantRepo.findById.mockResolvedValue(null);
+
+      await expect(service.listForGrant(GRANT_ID, LANDLORD_ID)).rejects.toThrow(ForbiddenError);
+    });
+
+    it('returns an empty list when the tenant has no profile', async () => {
+      mockProfileRepo.findByTenantId.mockResolvedValue(null);
+
+      await expect(service.listForGrant(GRANT_ID, LANDLORD_ID)).resolves.toEqual([]);
+    });
+
+    it('writes no AuditEvent — listing is not viewing (Rule 5, facts only)', async () => {
+      await service.listForGrant(GRANT_ID, LANDLORD_ID);
+
+      expect(mockAuditRepo.create).not.toHaveBeenCalled();
+    });
+  });
 });

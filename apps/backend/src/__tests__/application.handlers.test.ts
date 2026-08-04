@@ -204,7 +204,7 @@ describe('application handlers', () => {
   describe('GET /api/applications/:id', () => {
     it('calls getForLandlord when the authenticated user is a LANDLORD', async () => {
       currentUser = { sub: LANDLORD_ID, role: 'LANDLORD', email: 'landlord@test.com' };
-      mockAppService.getForLandlord.mockResolvedValue(mockApplication);
+      mockAppService.getForLandlord.mockResolvedValue({ ...mockApplication, grant: null });
 
       const res = await request(buildApp()).get(`/api/applications/${APPLICATION_ID}`);
 

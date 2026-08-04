@@ -30,6 +30,7 @@ describe('document handlers', () => {
     mockService = {
       getUploadUrl: jest.fn(),
       getViewUrl: jest.fn(),
+      listForGrant: jest.fn(),
     };
     mockWithTenantAuth = jest.fn((req, _res, next) => {
       req.user = { sub: TENANT_ID, role: 'TENANT', email: 'tenant@test.com' };
