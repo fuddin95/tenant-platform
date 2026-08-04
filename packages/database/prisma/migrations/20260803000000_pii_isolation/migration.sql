@@ -7,6 +7,36 @@
 -- INSERT ... SELECT below runs first, and the DROP COLUMN statements run
 -- last, only after every existing row has a PersonalInfo counterpart.
 
+-- Pre-flight guard.
+--
+-- PersonalInfo.email is UNIQUE across both subject types, where the old schema
+-- had two independent unique indexes (Landlord.email and Tenant.email) that
+-- allowed the same address to exist as both. The application layer has always
+-- rejected that -- auth.service.register checks both repositories before
+-- creating an account -- so the new constraint enforces an existing rule at the
+-- database level rather than changing it.
+--
+-- Legacy rows predating that check would otherwise abort the INSERT below with
+-- a bare "duplicate key value violates unique constraint" and no indication of
+-- which account is at fault. Prisma wraps migrations in a transaction so the
+-- database would roll back cleanly, but whoever is holding the pager still has
+-- to work out why. Fail early and name the addresses instead.
+DO $$
+DECLARE
+  collisions TEXT;
+BEGIN
+  SELECT string_agg("Landlord"."email", ', ')
+    INTO collisions
+    FROM "Landlord"
+    JOIN "Tenant" ON "Tenant"."email" = "Landlord"."email";
+
+  IF collisions IS NOT NULL THEN
+    RAISE EXCEPTION
+      'TICKET-037: these addresses exist as both a Landlord and a Tenant and cannot be merged automatically: %. Resolve them before migrating.',
+      collisions;
+  END IF;
+END $$;
+
 -- CreateTable
 CREATE TABLE "PersonalInfo" (
     "id" TEXT NOT NULL,
