@@ -351,6 +351,11 @@ check; uninstall `next-auth`. 20 files currently reference it.
 Reference designs live in `design-files/` (vault, share, onboard, auth, landing,
 landlord-flow, landlord-properties).
 
+> **The designs depict more than MVP scope.** `vault.jsx` renders Stripe
+> Identity, Plaid and Equifax verification, all out of scope (TICKET-031). Treat
+> the files as visual reference — layout, spacing, component structure — and bind
+> them to real MVP entities (Document, AccessGrant, Profile).
+
 > **Token vocabulary differs from the app.** The designs are the source the Liquid Glass
 > DS was derived from — `--glass-*`, `--liq-1..5`, `--shadow-*`, `--radius-*` match, but
 > every semantic token was renamed. Copying JSX verbatim yields undefined vars and
@@ -361,31 +366,30 @@ landlord-flow, landlord-properties).
 > `--danger/--warn`→`--color-danger/--color-warn`
 
 ### TICKET-030 — Document verification metadata
-**Status:** PENDING
-**Summary:** The designs render every document tile with `verified`, `source`
-("Stripe Identity", "Plaid", "Equifax"), and a verified-at timestamp. The `Document`
-model has none of these — only type/storageKey/fileName/mimeType/sizeBytes/replacedAt/
-uploadedAt. Add verification fields + source attribution (Constitution Rule 9 requires
-`reportedBy`: actorId + actorType) via Prisma migration, then surface through
-repository → service → handler.
-**Note:** This is the prerequisite for the vault UI, and is buildable with NO third-party
-provider. Do this before TICKET-031.
+**Status:** DEFERRED — depends on TICKET-031
+**Summary:** The designs render every tile with `verified`, `source` and a
+verified-at timestamp; `Document` has none of these.
+**Why deferred:** the only sources the designs name are the three providers that
+are out of scope. With no verifier, `verified` is a column nothing can
+legitimately set. Setting it by hand would make the platform assert a fact it
+did not observe — Rule 5 (facts only, no interpretation) and Rule 9 (mandatory
+source attribution) both rule that out. Revisit together with TICKET-031.
 
 ---
 
 ### TICKET-031 — Third-party verification providers
-**Status:** BLOCKED — external credentials required
+**Status:** OUT OF SCOPE — deferred by Fahad, 2026-08-03
 **Summary:** Stripe Identity, Plaid income, Equifax credit summary as depicted in
-`vault.jsx`. Scope expansion approved by Fahad on 2026-08-03; supersedes the
-corresponding entries in CLAUDE.md's "What Is NOT in MVP" list, which must be updated
-(CLAUDE.md states changes to it require Fahad's review).
-**Blockers, all external to the codebase:**
-- No credentials exist. `utils/env.ts` validates 9 vars and fails fast; none are
+`vault.jsx`.
+**Decision:** briefly approved as a scope expansion on 2026-08-03, then reversed
+the same day — these stay out for now. CLAUDE.md's "What Is NOT in MVP" list is
+therefore correct as written and needs **no** change.
+**If revived, the blockers are all external to the codebase:**
+- No credentials. `utils/env.ts` validates 9 vars and fails fast; none are
   `STRIPE_*`/`PLAID_*`/`EQUIFAX_*`.
 - Equifax requires a commercial data-furnisher agreement.
-- Each provider needs an account, webhook endpoints, and a sandbox before any code runs.
-**Done when:** Credentials provisioned and per-provider verification writes a
-source-attributed, audited record.
+- Each provider needs an account, webhook endpoints and a sandbox before any
+  code runs.
 
 ---
 
@@ -427,18 +431,18 @@ only. Split into 025–029.
 
 ## Still open
 
-### TICKET-030 — Document verification metadata
-**Status:** PENDING — buildable now, needs no third party
-Designs render every tile with `verified`, `source` and a verified-at timestamp;
-`Document` has none of these. Add them with source attribution per Rule 9.
+### TICKET-030 / TICKET-031 — Verification providers
+**Status:** OUT OF SCOPE — deferred by Fahad, 2026-08-03
+Stripe Identity / Plaid / Equifax stay out. CLAUDE.md's "What Is NOT in MVP"
+list is correct as written and needs no change. TICKET-030 (the `verified` /
+`source` columns) is deferred with them: with no verifier there is nothing that
+could legitimately set those fields, and hand-setting them would violate
+Rules 5 and 9.
 
-### TICKET-031 — Third-party verification providers
-**Status:** BLOCKED — external credentials required
-Stripe Identity / Plaid / Equifax. `utils/env.ts` validates 9 vars and fails
-fast; none are provider keys. Equifax needs a commercial data-furnisher
-agreement. **CLAIMED SCOPE CHANGE NOT YET REFLECTED IN CLAUDE.md** — that file
-still lists all three under "What Is NOT in MVP", and states changes to it
-require Fahad's review.
+**Consequence for the designs:** `design-files/vault.jsx` shows every document
+tile as verified with a named provider. Build the vault UI from real MVP facts
+instead — uploaded / not uploaded, and the grant's expiry — not from a
+verification state the platform cannot observe.
 
 ### TICKET-033 — Share links have no backend
 **Status:** PENDING
