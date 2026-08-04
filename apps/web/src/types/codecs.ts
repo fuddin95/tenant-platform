@@ -343,3 +343,57 @@ export const GrantedDocumentCodec = t.exact(
   }),
 );
 export type GrantedDocument = t.TypeOf<typeof GrantedDocumentCodec>;
+
+// ── Share links (TICKET-033) ───────────────────────────────────────────
+//
+// tokenHash is absent by construction — it is a credential digest and the
+// backend never puts it on the wire. t.exact drops it on decode regardless.
+export const FactCategoryCodec = t.union([
+  t.literal('IDENTITY'),
+  t.literal('INCOME'),
+  t.literal('RENTAL_HISTORY'),
+  t.literal('REFERENCES'),
+  t.literal('CREDIT'),
+]);
+export type FactCategory = t.TypeOf<typeof FactCategoryCodec>;
+
+export const ShareLinkSummaryCodec = t.exact(
+  t.type({
+    id: t.string,
+    recipientEmail: t.string,
+    recipientName: t.string,
+    relation: t.string,
+    allowedFacts: t.array(FactCategoryCodec),
+    expiresAt: t.string,
+    viewedAt: t.union([t.string, t.null]),
+    revokedAt: t.union([t.string, t.null]),
+    createdAt: t.string,
+    status: t.union([t.literal('ACTIVE'), t.literal('REVOKED'), t.literal('EXPIRED')]),
+  }),
+);
+export type ShareLinkSummary = t.TypeOf<typeof ShareLinkSummaryCodec>;
+
+// The raw token is returned exactly once, at creation. It is never stored and
+// cannot be recovered — only its SHA-256 digest is persisted (Rule 2).
+export const CreateShareLinkResultCodec = t.type({
+  id: t.string,
+  token: t.string,
+});
+export type CreateShareLinkResult = t.TypeOf<typeof CreateShareLinkResultCodec>;
+
+export const ShareLinkViewCodec = t.type({
+  id: t.string,
+  recipientName: t.string,
+  recipientEmail: t.string,
+  allowedFacts: t.array(FactCategoryCodec),
+  expiresAt: t.string,
+  viewedAt: t.union([t.string, t.null]),
+});
+
+export const ValidateTokenResultCodec = t.union([
+  t.type({ status: t.literal('valid'), shareLink: ShareLinkViewCodec }),
+  t.type({ status: t.literal('not_found') }),
+  t.type({ status: t.literal('revoked') }),
+  t.type({ status: t.literal('expired') }),
+]);
+export type ValidateTokenResult = t.TypeOf<typeof ValidateTokenResultCodec>;

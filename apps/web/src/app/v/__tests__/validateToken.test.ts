@@ -1,167 +1,74 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment */
-
-jest.mock('crypto', () => ({
-  createHash: jest.fn().mockReturnValue({
-    update: jest.fn().mockReturnThis(),
-    digest: jest.fn().mockReturnValue('hashed-incoming-token'),
-  }),
+jest.mock('@/lib/api', () => ({
+  validateShareToken: jest.fn(),
 }))
 
-jest.mock('@rental-trust/database', () => ({
-  db: {
-    shareLink: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-    },
-    shareLinkEvent: { create: jest.fn() },
-  },
-}))
-
+import { validateShareToken as validateViaApi } from '@/lib/api'
 import { validateShareToken } from '../[token]/validateToken'
-import { db } from '@rental-trust/database'
 
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockFindUnique = jest.mocked(db.shareLink.findUnique)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockUpdate = jest.mocked(db.shareLink.update)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockEventCreate = jest.mocked(db.shareLinkEvent.create)
+const mockValidate = jest.mocked(validateViaApi)
 
-const futureDate = new Date(Date.now() + 1000 * 60 * 60 * 24 * 7) // 7 days from now
-const pastDate   = new Date(Date.now() - 1000)                      // 1 second ago
-
-const baseShareLink = {
-  id:            'sl-abc',
-  tenantId:      'tenant-1',
-  recipientName: 'Jane Landlord',
-  recipientEmail:'jane@example.com',
-  relation:      'Potential landlord',
-  allowedFacts:  ['IDENTITY', 'CREDIT'],
-  tokenHash:     'hashed-incoming-token',
-  status:        'ACTIVE' as const,
-  expiresAt:     futureDate,
-  viewedAt:      null,
-  revokedAt:     null,
-  createdAt:     new Date(),
+const validPayload = {
+  status: 'valid' as const,
+  shareLink: {
+    id: 'link-1',
+    recipientName: 'Sam Chen',
+    recipientEmail: 'landlord@example.com',
+    allowedFacts: ['IDENTITY' as const],
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    viewedAt: null,
+  },
 }
 
 describe('validateShareToken', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockUpdate as jest.MockedFunction<any>).mockResolvedValue({})
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockEventCreate as jest.MockedFunction<any>).mockResolvedValue({})
+  beforeEach(() => jest.clearAllMocks())
+
+  it('forwards the token and client ip to the backend', async () => {
+    mockValidate.mockResolvedValue(validPayload)
+
+    await validateShareToken('raw-token', '203.0.113.7')
+
+    expect(mockValidate).toHaveBeenCalledWith('raw-token', '203.0.113.7')
   })
 
-  it('returns { status: "not_found" } when token does not exist in DB', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue(null)
-    const result = await validateShareToken('any-token', '1.2.3.4')
-    expect(result).toEqual({ status: 'not_found' })
+  it('parses wire dates into Date objects', async () => {
+    mockValidate.mockResolvedValue(validPayload)
+
+    const result = await validateShareToken('raw-token', '1.2.3.4')
+
+    expect(result.status).toBe('valid')
+    if (result.status !== 'valid') throw new Error('expected valid')
+    expect(result.shareLink.expiresAt).toBeInstanceOf(Date)
+    expect(result.shareLink.viewedAt).toBeNull()
   })
 
-  it('returns { status: "revoked" } when revokedAt is set', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({
-      ...baseShareLink,
-      revokedAt: new Date('2024-01-01'),
+  it('parses viewedAt when the link has already been opened', async () => {
+    mockValidate.mockResolvedValue({
+      ...validPayload,
+      shareLink: { ...validPayload.shareLink, viewedAt: '2026-05-01T10:00:00.000Z' },
     })
-    const result = await validateShareToken('any-token', '1.2.3.4')
+
+    const result = await validateShareToken('raw-token', '1.2.3.4')
+
+    if (result.status !== 'valid') throw new Error('expected valid')
+    expect(result.shareLink.viewedAt).toBeInstanceOf(Date)
+  })
+
+  it.each(['not_found', 'revoked', 'expired'] as const)('passes through %s', async (status) => {
+    mockValidate.mockResolvedValue({ status })
+
+    await expect(validateShareToken('raw-token', '1.2.3.4')).resolves.toEqual({ status })
+  })
+
+  // The guard chain (hash lookup, revocation, expiry) and the LINK_VIEWED audit
+  // write all live in the backend now, so nothing reaching this page can bypass
+  // them (Rules 3 + 4). This module must contain no such logic of its own.
+  it('performs no local access control — it only adapts the wire shape', async () => {
+    mockValidate.mockResolvedValue({ status: 'revoked' })
+
+    const result = await validateShareToken('raw-token', '1.2.3.4')
+
+    // one call out, verdict taken from the backend verbatim
+    expect(mockValidate).toHaveBeenCalledTimes(1)
     expect(result).toEqual({ status: 'revoked' })
-  })
-
-  it('returns { status: "expired" } and marks EXPIRED when expiresAt is in the past', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({
-      ...baseShareLink,
-      expiresAt: pastDate,
-      status: 'ACTIVE',
-    })
-    const result = await validateShareToken('any-token', '1.2.3.4')
-    expect(result).toEqual({ status: 'expired' })
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: 'EXPIRED' }) })
-    )
-    expect(mockEventCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ eventType: 'LINK_EXPIRED', actorType: 'SYSTEM' }),
-      })
-    )
-  })
-
-  it('does not update DB again when already marked EXPIRED', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({
-      ...baseShareLink,
-      expiresAt: pastDate,
-      status: 'EXPIRED',
-    })
-    await validateShareToken('any-token', '1.2.3.4')
-    expect(mockUpdate).not.toHaveBeenCalled()
-  })
-
-  it('sets viewedAt on first valid visit', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({ ...baseShareLink, viewedAt: null })
-    await validateShareToken('any-token', '1.2.3.4')
-    expect(mockUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'sl-abc' },
-        data:  expect.objectContaining({ viewedAt: expect.any(Date) }),
-      })
-    )
-  })
-
-  it('does NOT update viewedAt on repeat visits (idempotent)', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({
-      ...baseShareLink,
-      viewedAt: new Date('2026-01-01'),
-    })
-    await validateShareToken('any-token', '1.2.3.4')
-    expect(mockUpdate).not.toHaveBeenCalled()
-  })
-
-  it('creates LINK_VIEWED event with anonymous actor and client IP on valid visit', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({ ...baseShareLink })
-    await validateShareToken('any-token', '9.8.7.6')
-    expect(mockEventCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          shareLinkId: 'sl-abc',
-          eventType:   'LINK_VIEWED',
-          actorId:     'anonymous',
-          actorType:   'SYSTEM',
-          metadata:    { ip: '9.8.7.6' },
-        }),
-      })
-    )
-  })
-
-  it('returns { status: "valid", shareLink } with correct fields on happy path', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue({ ...baseShareLink })
-    const result = await validateShareToken('any-token', '1.2.3.4')
-    expect(result).toMatchObject({
-      status: 'valid',
-      shareLink: {
-        id:            'sl-abc',
-        recipientName: 'Jane Landlord',
-        recipientEmail:'jane@example.com',
-        allowedFacts:  ['IDENTITY', 'CREDIT'],
-        expiresAt:     futureDate,
-      },
-    })
-  })
-
-  it('looks up share link by SHA-256 hash of the incoming token', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockFindUnique as jest.MockedFunction<any>).mockResolvedValue(null)
-    await validateShareToken('raw-token-value', '1.2.3.4')
-    expect(mockFindUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { tokenHash: 'hashed-incoming-token' } })
-    )
   })
 })
