@@ -28,6 +28,14 @@ function googleSignInUrl(): string {
   return `${apiUrl.replace(/\/+$/, '')}/api/v1/auth/google`;
 }
 
+/**
+ * Mirrors the backend's OAUTH_ENABLED. NEXT_PUBLIC_* is inlined at build time,
+ * so this drops the button from the bundle rather than hiding it with CSS —
+ * and it keeps googleSignInUrl() (which throws on a missing API URL) from being
+ * called at all on a deployment that has switched Google off.
+ */
+const OAUTH_ENABLED = process.env.NEXT_PUBLIC_OAUTH_ENABLED !== 'false';
+
 const GoogleIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
     <path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z" />
@@ -120,18 +128,22 @@ export default function AuthFormContainer({ initialMode, error }: AuthFormContai
         </div>
       )}
 
-      <form action={googleSignInUrl()} method="GET">
-        <button
-          type="submit"
-          className="btn btn-block"
-          style={{ justifyContent: 'center', gap: 12, marginBottom: 20 }}
-        >
-          <GoogleIcon />
-          <span>{mode === 'signup' ? 'Continue' : 'Sign in'} with Google</span>
-        </button>
-      </form>
+      {OAUTH_ENABLED && (
+        <>
+          <form action={googleSignInUrl()} method="GET">
+            <button
+              type="submit"
+              className="btn btn-block"
+              style={{ justifyContent: 'center', gap: 12, marginBottom: 20 }}
+            >
+              <GoogleIcon />
+              <span>{mode === 'signup' ? 'Continue' : 'Sign in'} with Google</span>
+            </button>
+          </form>
 
-      <div className="auth-divider">or with email</div>
+          <div className="auth-divider">or with email</div>
+        </>
+      )}
 
       {/* `key={mode}` remounts the form on tab switch so uncontrolled field
           values (and native `required`/`minLength` constraints, which differ

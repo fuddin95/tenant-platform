@@ -13,6 +13,7 @@ const mockEnv: Env = {
   AWS_ACCESS_KEY_ID: 'test-access-key',
   AWS_SECRET_ACCESS_KEY: 'test-secret-key',
   FRONTEND_URL: 'http://localhost:3000',
+  OAUTH_ENABLED: true,
   GOOGLE_CLIENT_ID: 'test-google-client-id',
   GOOGLE_CLIENT_SECRET: 'test-google-client-secret',
   GOOGLE_REDIRECT_URI: 'http://localhost:3001/api/v1/auth/google/callback',
@@ -36,5 +37,13 @@ describe('makeContainer', () => {
       expect(entry.path.startsWith('/')).toBe(true);
       expect(typeof entry.router).toBe('function');
     }
+  });
+
+  // OAUTH_ENABLED=false is the whole point of the flag: the app must still
+  // wire up completely with no Google credentials present at all.
+  it('builds every router with OAuth disabled and no Google credentials', () => {
+    const { GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, ...rest } = mockEnv;
+    const container = makeContainer(mockDb, { ...rest, OAUTH_ENABLED: false });
+    expect(container.routers).toHaveLength(8);
   });
 });

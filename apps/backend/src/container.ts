@@ -19,6 +19,7 @@ import { makeShareLinkRepository } from './repositories/prisma/shareLink.reposit
 
 // ── Services ──────────────────────────────────────────────────────────────────
 import { makeAuthService } from './services/auth.service';
+import type { OAuthConfig } from './services/oauth.service';
 import { makeOAuthService, makePendingRegistrationService } from './services/oauth.service';
 import { makePropertyService } from './services/property.service';
 import { makeApplicationService } from './services/application.service';
@@ -56,6 +57,22 @@ export type Container = {
   routers: { path: string; router: Router }[];
 };
 
+/**
+ * Narrows the optional Google settings into a complete config, or null when the
+ * provider is switched off. Written as a guard rather than a non-null assertion
+ * so that a partially-filled set of credentials can never reach OAuth2Client.
+ */
+const readOAuthConfig = (env: Env): OAuthConfig | null => {
+  const {
+    GOOGLE_CLIENT_ID: clientId,
+    GOOGLE_CLIENT_SECRET: clientSecret,
+    GOOGLE_REDIRECT_URI: redirectUri,
+  } = env;
+
+  if (!env.OAUTH_ENABLED || !clientId || !clientSecret || !redirectUri) return null;
+  return { clientId, clientSecret, redirectUri };
+};
+
 export const makeContainer = (db: PrismaClient, env: Env): Container => {
   // ── Infrastructure ──────────────────────────────────────────────────────────
   const jwt = makeJwtService(env.JWT_SECRET);
@@ -80,11 +97,8 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
 
   // ── Services ─────────────────────────────────────────────────────────────────
   const authService = makeAuthService(landlordRepo, tenantRepo, profileRepo, jwt);
-  const oauthService = makeOAuthService({
-    clientId: env.GOOGLE_CLIENT_ID,
-    clientSecret: env.GOOGLE_CLIENT_SECRET,
-    redirectUri: env.GOOGLE_REDIRECT_URI,
-  });
+  const oauthConfig = readOAuthConfig(env);
+  const oauthService = oauthConfig ? makeOAuthService(oauthConfig) : null;
   // Derives its own signing key from JWT_SECRET so a pending-registration token
   // can never be replayed as an auth cookie (or vice versa).
   const pendingRegistration = makePendingRegistrationService(env.JWT_SECRET);

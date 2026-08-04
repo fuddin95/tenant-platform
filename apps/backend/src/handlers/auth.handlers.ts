@@ -75,9 +75,15 @@ export type AuthHandlers = {
   completeRegistration: RequestHandler;
 };
 
+// Answered by both Google routes when the provider is switched off, so a
+// disabled deployment gives a truthful "not available here" rather than a 500
+// from a service that was never constructed.
+const OAUTH_DISABLED_BODY = { error: 'Google sign-in is disabled on this deployment' };
+
 export const makeAuthHandlers = (
   service: AuthService,
-  oauthService: OAuthService,
+  // null when OAUTH_ENABLED=false — see readOAuthConfig in container.ts.
+  oauthService: OAuthService | null,
   pendingRegistration: PendingRegistrationService,
   frontendUrl: string,
 ): AuthHandlers => ({
@@ -103,12 +109,20 @@ export const makeAuthHandlers = (
   }),
 
   googleRedirect: (_req, res) => {
+    if (!oauthService) {
+      res.status(503).json(OAUTH_DISABLED_BODY);
+      return;
+    }
     const state = oauthService.generateState();
     res.cookie(STATE_COOKIE_NAME, state, stateCookieOpts);
     res.redirect(oauthService.getConsentUrl(state));
   },
 
   googleCallback: asyncHandler(async (req, res) => {
+    if (!oauthService) {
+      res.status(503).json(OAUTH_DISABLED_BODY);
+      return;
+    }
     const { code, state, error } = GoogleCallbackQuerySchema.parse(req.query);
     const cookies = req.cookies as Record<string, string | undefined>;
     const savedState = cookies[STATE_COOKIE_NAME];
