@@ -1,3 +1,4 @@
+import DocumentViewButton from './DocumentViewButton'
 import { Suspense } from 'react'
 import { redirect, notFound } from 'next/navigation'
 import {
@@ -5,6 +6,7 @@ import {
   fetchApplicationById,
   fetchPropertyById,
   fetchPropertyApplications,
+  fetchGrantDocuments,
   ApiUnauthorizedError,
   ApiForbiddenError,
   ApiNotFoundError,
@@ -86,6 +88,9 @@ async function ApplicationContent({ params }: Props) {
     Promise.all([
       fetchPropertyById(application.propertyId),
       fetchPropertyApplications(application.propertyId),
+      // Only reachable with a live grant. The backend re-runs the full guard
+      // chain, so a revoked or expired grant yields 403 rather than documents.
+      application.grant ? fetchGrantDocuments(application.grant.id) : Promise.resolve([]),
     ]),
   )
   if (!detailsResult.ok) {
@@ -95,7 +100,7 @@ async function ApplicationContent({ params }: Props) {
     if (detailsResult.err instanceof ApiUnauthorizedError) redirect('/auth/signin')
     return <ErrorPanel message={clientErrorMessage(detailsResult.err)} />
   }
-  const [property, applicationCards] = detailsResult.value
+  const [property, applicationCards, sharedDocuments] = detailsResult.value
 
   const card = applicationCards.find((c) => c.id === applicationId)
   const dateFormatter = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium' })
@@ -147,11 +152,41 @@ async function ApplicationContent({ params }: Props) {
         ) : (
           <p className="text-sm text-fg-2">Document status is unavailable.</p>
         )}
-        <p className="mt-4 text-xs text-fg-3">
-          Individual document review isn&apos;t available on this page — the API
-          client has no endpoint exposing an applicant&apos;s documents or access
-          grant to a landlord yet.
-        </p>
+        <div className="mt-6">
+          {/* hoisted so narrowing survives into the map callback below */}
+          {(() => {
+            const grant = application.grant
+            return grant === null ? (
+            <p className="text-sm text-fg-2">
+              This applicant has revoked access, so their documents can no longer be opened.
+            </p>
+          ) : sharedDocuments.length === 0 ? (
+            <p className="text-sm text-fg-2">No documents have been shared yet.</p>
+          ) : (
+            <ul className="divide-y divide-border-1 rounded-lg border border-border-1 bg-surface-1">
+              {sharedDocuments.map((doc) => (
+                <li key={doc.id} className="flex items-center justify-between p-4">
+                  <div>
+                    <p className="text-sm text-fg-1">{doc.fileName}</p>
+                    <p className="text-xs text-fg-3">{DOC_LABELS[doc.type] ?? doc.type}</p>
+                  </div>
+                  <DocumentViewButton
+                    documentId={doc.id}
+                    grantId={grant.id}
+                    fileName={doc.fileName}
+                  />
+                </li>
+              ))}
+            </ul>
+            )
+          })()}
+          {application.grant !== null && (
+            <p className="mt-3 text-xs text-fg-3">
+              Access expires {new Date(application.grant.expiresAt).toLocaleDateString('en-CA')}.
+              Opening a document is recorded in the applicant&apos;s audit trail.
+            </p>
+          )}
+        </div>
       </div>
     </main>
   )

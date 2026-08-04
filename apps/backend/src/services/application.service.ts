@@ -8,7 +8,21 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../types/errors';
 
 const GRANT_TTL_DAYS = 7;
 
-export type ApplicationLandlordView = Application;
+/**
+ * What the landlord sees. `grant` is the consent record that governs document
+ * access — without it the landlord cannot discover a grantId, and therefore
+ * cannot open any document (the viewer needs one to write DOCUMENT_VIEWED).
+ * Null when the tenant has revoked, since a revoked grant grants nothing.
+ */
+export type ApplicationGrantView = {
+  id: string;
+  expiresAt: Date;
+  allowedDocs: DocumentType[];
+};
+
+export type ApplicationLandlordView = Application & {
+  grant: ApplicationGrantView | null;
+};
 export type ApplicationTenantView = Omit<Application, 'status'>;
 
 export type SubmitInput = {
@@ -85,7 +99,16 @@ export const makeApplicationService = (
     if (!application) throw new NotFoundError('Application not found');
     const property = await propRepo.findById(application.propertyId);
     if (!property || property.landlordId !== landlordId) throw new ForbiddenError('Access denied');
-    return application;
+
+    // Surface the live consent record so the landlord can request documents.
+    // Only id/expiresAt/allowedDocs are exposed — never the tenant-side fields.
+    const grant = await grantRepo.findLatestByApplicationId(application.id);
+    return {
+      ...application,
+      grant: grant
+        ? { id: grant.id, expiresAt: grant.expiresAt, allowedDocs: grant.allowedDocs }
+        : null,
+    };
   },
 
   getForTenant: async (id, tenantId) => {

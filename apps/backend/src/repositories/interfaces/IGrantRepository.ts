@@ -26,6 +26,12 @@ export type GrantSummary = {
 export interface IGrantRepository {
   findByTenant(tenantId: string): Promise<GrantSummary[]>;
   findById(id: string): Promise<GrantWithContext | null>;
+  /**
+   * Most recent non-revoked grant for an application. Callers must still run
+   * `checkGrantActive` — this does not filter on expiry, so an expired grant is
+   * returned and rejected by the guard rather than silently looking absent.
+   */
+  findLatestByApplicationId(applicationId: string): Promise<GrantWithContext | null>;
   create(data: CreateGrantData): Promise<AccessGrant>;
   revoke(id: string, revokedBy: string): Promise<void>;
 }

@@ -8,6 +8,7 @@ import type { AccessGrant } from '@rental-trust/database';
 const makeMockGrantRepo = (): jest.Mocked<IGrantRepository> => ({
   findByTenant: jest.fn(),
   findById: jest.fn(),
+      findLatestByApplicationId: jest.fn(),
   create: jest.fn(),
   revoke: jest.fn(),
 });

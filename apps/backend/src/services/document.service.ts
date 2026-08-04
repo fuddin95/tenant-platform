@@ -23,6 +23,20 @@ export type GetViewUrlResult = {
   expiresAt: Date;
 };
 
+/**
+ * Document metadata safe to expose to a landlord. Deliberately omits
+ * storageKey — Constitution Rule 2, and schema.prisma marks it "NEVER
+ * returned to client directly".
+ */
+export type GrantedDocumentSummary = {
+  id: string;
+  type: DocumentType;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: Date;
+};
+
 export type DocumentService = {
   getUploadUrl: (
     tenantId: string,
@@ -36,6 +50,10 @@ export type DocumentService = {
     grantId: string,
     landlordId: string,
   ) => Promise<GetViewUrlResult>;
+  listForGrant: (
+    grantId: string,
+    landlordId: string,
+  ) => Promise<GrantedDocumentSummary[]>;
 };
 
 export const makeDocumentService = (
@@ -123,5 +141,57 @@ export const makeDocumentService = (
     });
 
     return { url, expiresAt };
+  },
+
+  listForGrant: async (grantId, landlordId) => {
+    // Same guard chain as getViewUrl, minus the per-document checks. Without
+    // this endpoint a landlord cannot discover document ids at all, so the
+    // viewer is unusable — but discovery must be gated exactly as tightly as
+    // viewing, or it becomes a way to enumerate a tenant's documents.
+
+    // Step 1 — load grant
+    const grant = await grantRepo.findById(grantId);
+    if (!grant) {
+      throw new ForbiddenError('Access denied'); // never expose why (TEN-69)
+    }
+
+    // Steps 2+3 — revocation (Rule 4) and expiry (Rule 8)
+    try {
+      checkGrantActive(grant);
+    } catch {
+      throw new ForbiddenError('Access denied'); // mask internal reason per TEN-69
+    }
+
+    // Step 4 — the requesting landlord must own the property on this grant (Rule 1)
+    if (grant.application.property.landlordId !== landlordId) {
+      throw new ForbiddenError('Access denied');
+    }
+
+    // Step 5 — resolve the tenant's profile. A tenant who has not started a
+    // profile simply has nothing to show; that is not an access failure.
+    const profile = await profileRepo.findByTenantId(grant.application.tenantId);
+    if (!profile) {
+      return [];
+    }
+
+    // Step 6 — only documents the tenant actually consented to share
+    // (Rule 3 — granular consent). findByProfileId already excludes replaced docs.
+    const documents = await documentRepo.findByProfileId(profile.id);
+
+    // Step 7 — project to the safe shape. storageKey never leaves the server.
+    // No AuditEvent here: listing metadata is not viewing a document, and
+    // DOCUMENT_VIEWED is written by getViewUrl when the landlord actually opens
+    // one. Emitting it here would make the audit trail claim documents were
+    // viewed when they were only listed, breaking Rule 5 (facts only).
+    return documents
+      .filter((doc) => grant.allowedDocs.includes(doc.type))
+      .map(({ id, type, fileName, mimeType, sizeBytes, uploadedAt }) => ({
+        id,
+        type,
+        fileName,
+        mimeType,
+        sizeBytes,
+        uploadedAt,
+      }));
   },
 });
