@@ -1,8 +1,17 @@
 import type { Config } from 'tailwindcss';
 
 const config: Config = {
+  /**
+   * All four architectural layers must be listed. `views/` and `containers/`
+   * (docs/FRONTEND_ENGINEERING.md layers 2 and 3) were missing, so any Tailwind
+   * utility written there was purged from the production stylesheet while
+   * working perfectly in dev — the failure mode is unstyled markup that no
+   * build, lint or unit test can catch.
+   */
   content: [
     './src/app/**/*.{ts,tsx}',
+    './src/views/**/*.{ts,tsx}',
+    './src/containers/**/*.{ts,tsx}',
     './src/components/**/*.{ts,tsx}',
   ],
   theme: {
