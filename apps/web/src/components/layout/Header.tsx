@@ -1,1 +1,1 @@
-export { default } from '@/components/ui/TopNav';
+export { default } from '@/components/layout/TopNav';
