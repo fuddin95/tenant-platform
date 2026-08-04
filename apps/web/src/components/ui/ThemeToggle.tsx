@@ -61,7 +61,7 @@ const ThemeToggle = () => {
       type="button"
       onClick={toggle}
       aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="btn-base btn-soft flex items-center justify-center"
+      className="btn btn-soft flex items-center justify-center"
       style={{ width: 36, height: 36 }}
     >
       {theme === 'dark' ? <SunIcon /> : <MoonIcon />}

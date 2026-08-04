@@ -14,12 +14,12 @@ type ButtonProps = ButtonOwnProps &
   Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof ButtonOwnProps>;
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary:     'btn-base btn-primary focus-visible:ring-[var(--fg-1)]',
-  sage:        'btn-base btn-sage focus-visible:ring-[var(--color-sage)]',
-  secondary:   'btn-base btn-sage focus-visible:ring-[var(--color-sage)]',
-  ghost:       'btn-base btn-ghost focus-visible:ring-[var(--color-sage)]',
-  soft:        'btn-base btn-soft focus-visible:ring-[var(--color-sage)]',
-  destructive: 'btn-base btn-destructive focus-visible:ring-[var(--color-danger)]',
+  primary:     'btn btn-primary focus-visible:ring-[var(--fg-1)]',
+  sage:        'btn btn-sage focus-visible:ring-[var(--color-sage)]',
+  secondary:   'btn btn-sage focus-visible:ring-[var(--color-sage)]',
+  ghost:       'btn btn-ghost focus-visible:ring-[var(--color-sage)]',
+  soft:        'btn btn-soft focus-visible:ring-[var(--color-sage)]',
+  destructive: 'btn btn-destructive focus-visible:ring-[var(--color-danger)]',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
