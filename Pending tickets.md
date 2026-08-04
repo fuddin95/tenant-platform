@@ -445,13 +445,22 @@ instead — uploaded / not uploaded, and the grant's expiry — not from a
 verification state the platform cannot observe.
 
 ### TICKET-033 — Share links have no backend
-**Status:** PENDING
-`shareLink.ts` is the last web file still using Prisma directly. TEN-108 shipped
-the `ShareLink`/`ShareLinkEvent` models and this action but no Express
-endpoints, so there is nothing to call. Its auth now comes from the backend.
+**Status:** DONE (PR #39)
+Full share-link domain added: repository (createEvent only, no update/delete),
+service owning the guard chain, handlers, routes. Raw tokens are never
+persisted — only SHA-256 digests — and the token is returned exactly once at
+creation. `/validate` is POST with the token in the body, not the path, because
+`requestContext` logs `${method} ${path}` and a share token is a bearer
+credential. The view IP is split into `ip` (observed) and `reportedClientIp`
+(caller-claimed, unverified) so the trail never presents a claim as an
+observation (Rule 9).
+
+**apps/web now contains no runtime Prisma usage at all.** The residual
+references to `@rental-trust/database` are `import type` (erased at compile).
 
 ### TICKET-035 — API shape gaps found during migration
-**Status:** PENDING
+**Status:** GAPS 1-3 DONE (PR #40) · GAP 4 DEFERRED — needs a product decision
+Spec: `docs/superpowers/specs/2026-08-03-ten-035-api-shape-gaps.md`
 - No landlord dashboard-summary endpoint; dashboard and applicants fan out
   `fetchPropertyApplications` per property (N+1).
 - `PublicPropertyCodec` has no `status`, so the non-ACTIVE listing gate is
@@ -460,3 +469,24 @@ endpoints, so there is nothing to call. Its auth now comes from the backend.
   applications by `(propertyAddress, landlordName)` — safe only because
   duplicate applications 409, but a heuristic, not a key.
 - `ApplicationCard` carries no tenant email, so the applicants table dropped it.
+
+
+---
+
+## TICKET-036 — Tenant email on ApplicationCard (was TEN-035 Gap 4)
+**Status:** BLOCKED — needs a product decision, not engineering
+
+The applicants table lost its tenant email column in the migration. Restoring it
+means exposing tenant PII to landlords, which Rule 1 makes a deliberate call.
+Three questions must be answered in writing first:
+
+1. Does submitting an application constitute consent to share contact details
+   with that specific landlord?
+2. Should exposure be gated on an **active** `AccessGrant`, so revocation
+   withdraws contact details too? An email that survives revocation is a copy,
+   not shared access — precisely what Rule 2 exists to prevent.
+3. Does surfacing it warrant an `AuditEvent`? Rule 3 says no access without an
+   event, and `AuditEventType` currently has no suitable member.
+
+That the old UI displayed it is **not** a justification — it read straight from
+Prisma with no consent check at all.
