@@ -1,4 +1,3 @@
-import { auth } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
@@ -16,9 +15,17 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
-export default auth((req: NextRequest & { readonly auth: { readonly user?: { readonly role?: string } } | null }) => {
+// Auth is now the Express backend's JWT, held in an httpOnly `token`
+// cookie this Next.js server cannot and must not decode — it doesn't hold
+// the backend's signing secret, and the backend re-verifies the token on
+// every request regardless. This middleware only does a cheap
+// cookie-presence check to bounce obviously signed-out visitors; role-based
+// gating (e.g. a tenant hitting /dashboard) is enforced server-side by the
+// backend, not here.
+const TOKEN_COOKIE_NAME = 'token';
+
+export default function middleware(req: NextRequest): NextResponse {
   const { pathname } = req.nextUrl;
-  const session = req.auth;
 
   // Public share link route — rate limited, security headers, no auth check
   if (pathname.startsWith('/v/')) {
@@ -32,27 +39,14 @@ export default auth((req: NextRequest & { readonly auth: { readonly user?: { rea
     return response;
   }
 
-  if (pathname.startsWith('/dashboard')) {
-    if (!session?.user) {
+  if (pathname.startsWith('/dashboard') || pathname.startsWith('/vault')) {
+    if (!req.cookies.has(TOKEN_COOKIE_NAME)) {
       return NextResponse.redirect(new URL('/auth/signin', req.url));
-    }
-    // Only redirect if role is already known — new users land here before lazy hydration runs
-    if (session.user.role && session.user.role !== 'LANDLORD') {
-      return NextResponse.redirect(new URL('/vault', req.url));
-    }
-  }
-
-  if (pathname.startsWith('/vault')) {
-    if (!session?.user) {
-      return NextResponse.redirect(new URL('/auth/signin', req.url));
-    }
-    if (session.user.role && session.user.role !== 'TENANT') {
-      return NextResponse.redirect(new URL('/dashboard', req.url));
     }
   }
 
   return NextResponse.next();
-});
+}
 
 export const config = {
   matcher: ['/dashboard/:path*', '/vault/:path*', '/v/:path*'],
