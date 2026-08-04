@@ -1,11 +1,7 @@
 'use server'
 
 import { z } from 'zod'
-import { randomBytes } from 'crypto'
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import { db } from '@rental-trust/database'
-import { auth } from '@/auth'
+import { requestDocumentUploadUrl, ApiClientError, ApiUnauthorizedError } from '@/lib/api'
 
 // ── Zod schema ────────────────────────────────────────────────────────────────
 
@@ -18,100 +14,67 @@ const DocumentTypeEnum = z.enum([
   'CREDIT_REPORT',
 ])
 
+// api.ts's UploadUrlInput.mimeType is a 3-literal union (the only types the
+// backend's upload-url endpoint accepts) — narrower than the free-form
+// string this action used to accept. See migration report: the file picker
+// in DocumentUploadButton also allows webp/gif, which will now fail this
+// validation with a friendly error rather than silently succeeding.
+const MimeTypeEnum = z.enum(['image/jpeg', 'image/png', 'application/pdf'])
+
 const RequestUploadSchema = z.object({
   type: DocumentTypeEnum,
   fileName: z.string().min(1, 'fileName is required'),
-  mimeType: z.string().min(1, 'mimeType is required'),
+  mimeType: MimeTypeEnum,
   sizeBytes: z.number().int().positive('sizeBytes must be positive'),
 })
 
-type RequestUploadInput = z.infer<typeof RequestUploadSchema>
+// Kept loose (plain strings) so the client component doesn't need to import
+// the narrowed zod-inferred type — Zod re-validates and narrows below.
+type RequestUploadInput = {
+  readonly type: string
+  readonly fileName: string
+  readonly mimeType: string
+  readonly sizeBytes: number
+}
 
 type UploadSuccessResult = { readonly uploadUrl: string; readonly documentId: string }
 type UploadErrorResult = { readonly error: string }
 type RequestUploadResult = UploadSuccessResult | UploadErrorResult
 
+// Client-side pre-check only, to avoid a pointless round trip for an
+// obviously oversized file. The backend is the authority on the real limit.
 const MAX_FILE_SIZE = 10 * 1024 * 1024 // 10 MB
 
 // ── Server Action ─────────────────────────────────────────────────────────────
 
 /**
- * Validates the tenant session, generates a pre-signed S3 PUT URL,
- * and creates a Document record. Returns { uploadUrl, documentId } on
- * success, or { error } on failure. storageKey is NEVER returned to
- * the client (Constitution Rule 2).
+ * Requests a pre-signed S3 PUT URL for a new document.
+ *
+ * Validates input, then delegates entirely to the backend (POST
+ * /documents/upload-url): tenant/session verification, Profile
+ * upsert-if-missing, Document row creation, and storage-key generation all
+ * now live there. storageKey is stripped from the response at the HTTP
+ * boundary (DocumentUploadUrlCodec uses `t.exact`) and never reaches this
+ * function — Constitution Rule 2.
  */
 export async function requestUploadAction(
-  input: RequestUploadInput
+  input: RequestUploadInput,
 ): Promise<RequestUploadResult> {
-  // 1. Verify session
-  const session = await auth()
-  if (!session) {
-    return { error: 'Not authenticated.' }
-  }
-  if (session.user.role !== 'TENANT') {
-    return { error: 'Only tenants can upload documents.' }
-  }
-
-  const tenantId = session.user.userId
-  if (!tenantId) {
-    return { error: 'Not authenticated.' }
-  }
-
-  // 2. Validate input with Zod
   const parsed = RequestUploadSchema.safeParse(input)
   if (!parsed.success) {
     const message = parsed.error.errors[0]?.message ?? 'Invalid input.'
     return { error: message }
   }
 
-  const { type, fileName, mimeType, sizeBytes } = parsed.data
-
-  // 3. Validate file size
-  if (sizeBytes > MAX_FILE_SIZE) {
+  if (parsed.data.sizeBytes > MAX_FILE_SIZE) {
     return { error: 'File exceeds 10 MB limit.' }
   }
 
-  // 4. Get or create Profile for this tenant
-  const profile = await db.profile.upsert({
-    where: { tenantId },
-    create: { tenantId },
-    update: {},
-  })
-
-  // 5. Generate storage key — never returned to client
-  const randomHex16 = randomBytes(8).toString('hex')
-  const storageKey = `tenants/${tenantId}/${randomHex16}/${fileName}`
-
-  // 6. Generate pre-signed S3 PUT URL with 15-minute expiry and SSE-KMS
-  const s3 = new S3Client({
-    region: process.env.AWS_REGION!,
-    credentials: {
-      accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
-    },
-  })
-  const command = new PutObjectCommand({
-    Bucket: process.env.AWS_S3_BUCKET!,
-    Key: storageKey,
-    ContentType: mimeType,
-    ServerSideEncryption: 'aws:kms',
-    SSEKMSKeyId: process.env.AWS_KMS_KEY_ID,
-  })
-  const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 900 })
-
-  // 7. Create Document record in Prisma
-  const document = await db.document.create({
-    data: {
-      profileId: profile.id,
-      type,
-      storageKey,
-      fileName,
-      mimeType,
-      sizeBytes,
-    },
-  })
-
-  // 8. Return only uploadUrl + documentId — storageKey stays server-side
-  return { uploadUrl, documentId: document.id }
+  try {
+    return await requestDocumentUploadUrl(parsed.data)
+  } catch (err) {
+    if (err instanceof ApiUnauthorizedError) return { error: 'Not authenticated.' }
+    if (err instanceof ApiClientError) return { error: err.message }
+    return { error: 'Failed to prepare upload. Please try again.' }
+  }
 }

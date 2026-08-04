@@ -1,12 +1,10 @@
 'use server'
 
 import { z } from 'zod'
-import { db } from '@rental-trust/database'
-import { auth } from '@/auth'
 import { revalidatePath } from 'next/cache'
+import { addProfileReference, ApiClientError, ApiUnauthorizedError } from '@/lib/api'
 
 const AddReferenceSchema = z.object({
-  profileId: z.string().min(1, 'profileId is required'),
   name: z.string().min(1, 'Name is required'),
   relationship: z.string().min(1, 'Relationship is required'),
   email: z.string().email('Invalid email address').optional(),
@@ -15,19 +13,25 @@ const AddReferenceSchema = z.object({
 
 export type AddReferenceState = { readonly error: string } | { readonly success: true } | null
 
+/**
+ * Adds a reference to the caller's own Profile.
+ *
+ * POST /profile/references (apps/backend) derives the tenant — and their
+ * Profile — from the session; it does not take a profileId. ProfileForm
+ * still submits a `profileId` hidden field (used client-side to gate
+ * rendering before a Profile exists), which is simply not read here.
+ * Ownership can no longer be spoofed via that field the way a raw Prisma
+ * `where: { id: profileId }` lookup could be misused — the backend is the
+ * sole authority on whose Profile this reference attaches to.
+ */
 export async function addReferenceAction(
   _prev: AddReferenceState,
-  formData: FormData
+  formData: FormData,
 ): Promise<AddReferenceState> {
-  const session = await auth()
-  if (!session) return { error: 'Not authenticated.' }
-  if (session.user.role !== 'TENANT') return { error: 'Only tenants can add references.' }
-
   const rawEmail = formData.get('email')
   const rawPhone = formData.get('phone')
 
   const parsed = AddReferenceSchema.safeParse({
-    profileId: formData.get('profileId'),
     name: formData.get('name'),
     relationship: formData.get('relationship'),
     email: rawEmail && rawEmail !== '' ? rawEmail : undefined,
@@ -38,25 +42,13 @@ export async function addReferenceAction(
     return { error: parsed.error.errors[0]?.message ?? 'Invalid input.' }
   }
 
-  const { profileId, name, relationship, email, phone } = parsed.data
-
-  const profile = await db.profile.findUnique({
-    where: { id: profileId },
-    select: { tenantId: true },
-  })
-  if (!profile || profile.tenantId !== session.user.userId) {
-    return { error: 'Profile not found.' }
+  try {
+    await addProfileReference(parsed.data)
+  } catch (err) {
+    if (err instanceof ApiUnauthorizedError) return { error: 'Not authenticated.' }
+    if (err instanceof ApiClientError) return { error: err.message }
+    return { error: 'Failed to add reference. Please try again.' }
   }
-
-  await db.tenantReference.create({
-    data: {
-      profileId,
-      name,
-      relationship,
-      email: email ?? null,
-      phone: phone ?? null,
-    },
-  })
 
   revalidatePath('/profile')
   return { success: true }

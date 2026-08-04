@@ -6,18 +6,28 @@ import { AccessGrantBadge } from '@/components/ui/Badge'
 import { createGrantAction, revokeGrantAction } from '@/lib/actions/grant'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
+//
+// GrantData/ApplicationData shape follows GrantSummary/TenantApplicationSummary
+// from apps/web/src/types/codecs.ts (the typed API client's response
+// shapes), not the old Prisma AccessGrant/Application rows: the backend
+// sends an already-computed `status`, not a raw `revokedAt` — this
+// component no longer derives status itself (see migration report on why
+// there's no `revokedAt`-based "Revoked <date>" sub-label anymore), and
+// `property` is `propertyAddress`/`landlordName` (no `city` — the
+// tenant-facing endpoints don't return it).
 
 export type GrantData = {
   readonly id: string
   readonly grantedAt: string
   readonly expiresAt: string
-  readonly revokedAt: string | null
   readonly allowedDocs: readonly string[]
+  readonly status: 'ACTIVE' | 'EXPIRED' | 'REVOKED'
 }
 
 export type ApplicationData = {
   readonly id: string
-  readonly property: { readonly address: string; readonly city: string }
+  readonly propertyAddress: string
+  readonly landlordName: string
   readonly grants: readonly GrantData[]
 }
 
@@ -40,12 +50,6 @@ const DOC_LABELS: Record<string, string> = {
 const DATE_FMT = new Intl.DateTimeFormat('en-CA', { dateStyle: 'medium' })
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function grantStatus(g: GrantData): 'ACTIVE' | 'EXPIRED' | 'REVOKED' {
-  if (g.revokedAt !== null) return 'REVOKED'
-  if (new Date(g.expiresAt) <= new Date()) return 'EXPIRED'
-  return 'ACTIVE'
-}
 
 function tomorrowStr(): string {
   const d = new Date()
@@ -150,8 +154,15 @@ function CreateGrantForm({
 
 // ── Grant row ─────────────────────────────────────────────────────────────────
 
-function GrantRow({ grant, showRevoke = true }: { readonly grant: GrantData; readonly showRevoke?: boolean }) {
-  const status = grantStatus(grant)
+function GrantRow({
+  grant,
+  applicationId,
+  showRevoke = true,
+}: {
+  readonly grant: GrantData
+  readonly applicationId: string
+  readonly showRevoke?: boolean
+}) {
   const [revokeState, revokeAction] = useFormState(revokeGrantAction, null)
 
   return (
@@ -166,7 +177,6 @@ function GrantRow({ grant, showRevoke = true }: { readonly grant: GrantData; rea
         </div>
         <p className="mt-1 text-xs text-fg-3">
           Expires {DATE_FMT.format(new Date(grant.expiresAt))}
-          {grant.revokedAt && ` · Revoked ${DATE_FMT.format(new Date(grant.revokedAt))}`}
         </p>
         {revokeState && 'error' in revokeState && (
           <p className="mt-1 text-xs text-danger">{revokeState.error}</p>
@@ -174,9 +184,10 @@ function GrantRow({ grant, showRevoke = true }: { readonly grant: GrantData; rea
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        <AccessGrantBadge status={status} />
-        {showRevoke && status === 'ACTIVE' && (
+        <AccessGrantBadge status={grant.status} />
+        {showRevoke && grant.status === 'ACTIVE' && (
           <form action={revokeAction}>
+            <input type="hidden" name="applicationId" value={applicationId} />
             <input type="hidden" name="grantId" value={grant.id} />
             <RevokeButton />
           </form>
@@ -197,15 +208,15 @@ function ApplicationGrantCard({
 }) {
   const [showForm, setShowForm] = useState(false)
 
-  const active = application.grants.filter((g) => grantStatus(g) === 'ACTIVE')
-  const past = application.grants.filter((g) => grantStatus(g) !== 'ACTIVE')
+  const active = application.grants.filter((g) => g.status === 'ACTIVE')
+  const past = application.grants.filter((g) => g.status !== 'ACTIVE')
 
   return (
     <div className="glass p-4 refract">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <p className="font-medium text-fg-1">{application.property.address}</p>
-          <p className="text-sm text-fg-2">{application.property.city}</p>
+          <p className="font-medium text-fg-1">{application.propertyAddress}</p>
+          <p className="text-sm text-fg-2">{application.landlordName}</p>
         </div>
         {!showForm && (
           <button
@@ -240,7 +251,7 @@ function ApplicationGrantCard({
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-3">Active access</p>
           <div className="space-y-2">
             {active.map((g) => (
-              <GrantRow key={g.id} grant={g} />
+              <GrantRow key={g.id} grant={g} applicationId={application.id} />
             ))}
           </div>
         </div>
@@ -251,7 +262,7 @@ function ApplicationGrantCard({
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-3">History</p>
           <div className="space-y-2">
             {past.map((g) => (
-              <GrantRow key={g.id} grant={g} showRevoke={false} />
+              <GrantRow key={g.id} grant={g} applicationId={application.id} showRevoke={false} />
             ))}
           </div>
         </div>
