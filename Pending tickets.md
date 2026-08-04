@@ -525,17 +525,17 @@ kept; the steps become real MVP facts: details, documents, references, done.
 
 | # | Scope | Status |
 |---|-------|--------|
-| TICKET-037 | PII isolation table | IN PROGRESS |
+| TICKET-037 | PII isolation table | **DONE** (PR #44) |
 | TICKET-038 | Design system foundation | **DONE** (PR #42) |
-| TICKET-039 | App shell + layout | IN PROGRESS |
-| TICKET-040 | Landing page | IN PROGRESS |
-| TICKET-041 | Auth screens | IN PROGRESS |
-| TICKET-042 | Onboarding as profile completion | IN PROGRESS |
-| TICKET-043 | Tenant vault | IN PROGRESS |
-| TICKET-044 | Share sheet | IN PROGRESS |
-| TICKET-045 | Landlord property screens | IN PROGRESS |
-| TICKET-046 | Landlord view + public token view | IN PROGRESS |
-| TICKET-047 | Rebrand to Keyring | IN PROGRESS |
+| TICKET-039 | App shell + layout | **DONE** (PR #43) |
+| TICKET-040 | Landing page | **DONE** (PR #43) |
+| TICKET-041 | Auth screens | **DONE** (PR #46) |
+| TICKET-042 | Onboarding as profile completion | **DONE** (PR #46) |
+| TICKET-043 | Tenant vault | **DONE** (PR #47) |
+| TICKET-044 | Share sheet | **DONE** (PR #47) |
+| TICKET-045 | Landlord property screens | **DONE** (PR #45) |
+| TICKET-046 | Landlord view + public token view | **DONE** (PR #45) |
+| TICKET-047 | Rebrand to Keyring | **DONE** (docs); package names deferred |
 
 ### TICKET-038 — Design system foundation (DONE, PR #42)
 
@@ -585,3 +585,57 @@ attribution) both forbid asserting a fact the platform did not observe. Screens
 keep the designs' visual structure and bind it to facts that are real:
 uploaded / not uploaded, `uploadedAt`, `completionPercent`, and a grant's
 `expiresAt` / `revokedAt`.
+
+### Phase K — outcome, 2026-08-03
+
+Seven PRs merged (#42–#48). `main` moved from `d4b57f1` to the whole UI
+rebuilt on the ported design system. Final: **546 tests** (273 backend +
+254 web + 19 database), build/typecheck/lint clean. Web tests went 93 → 254.
+
+Five agents ran in parallel worktrees behind hard scope fences. Every branch
+was verified by merge-base, re-run locally, and grepped for the specific
+guarantee its ticket was meant to uphold, rather than merged on its report.
+
+#### Defects found while integrating
+
+- **Tailwind was purging `views/` and `containers/`.** `tailwind.config.ts`
+  listed only `app/` and `components/` in its `content` globs, so any utility
+  class written in layers 2 and 3 of the architecture — the two layers
+  `docs/FRONTEND_ENGINEERING.md` mandates — was stripped from the production
+  stylesheet while working perfectly in dev. No build, lint, typecheck or unit
+  test can catch this; the classes are present in the source and every test
+  environment renders fine. It surfaces only as unstyled markup in production.
+- **A confidently wrong diagnosis in a commit body.** One agent asserted that
+  `<form action={fn}>` and `useFormState`/`useFormStatus` are unsupported here
+  and that `SubmitForm`, `ProfileForm`, `GrantManager` and `SignOutButton` are
+  "silently broken at runtime". They are not. Next 14 aliases `react-dom` to
+  its bundled React canary (`next/dist/compiled/react-dom`) for App Router
+  client components, and that build exports both hooks. Only Jest resolves the
+  public `react-dom` 18.3.1, which is the entire source of the
+  `Invalid value for prop 'action'` warning in test output. The message was
+  amended before merge — left standing it was an invitation to delete four
+  files of working code.
+- **The tenant layout had no sidebar at all.** TICKET-039 built `AppShell` but
+  could not wire it, since both route-group layouts belonged to concurrent
+  tickets. Signed-in tenants had no navigation until PR #48.
+- **A wrong fact in one of my own specs.** I told the landlord agent that
+  `PublicPropertyCodec` carries `status`. It does not — TEN-035 Gap 2 was
+  resolved by `findBySlug` returning `null` for non-ACTIVE listings so the
+  service 404s them. The agent checked instead of fabricating the field.
+
+#### Still open
+
+- **TICKET-036** — tenant email on `ApplicationCard`. Still blocked on the
+  three product questions; the PII table (TICKET-037) removes the storage
+  obstacle but not the consent decision.
+- **TICKET-030 / TICKET-031** — verification providers. Unchanged, out of scope.
+- **`DocumentStatusBadge`** still exposes `VERIFIED` / `DISPUTED` variants that
+  nothing in the schema can legitimately produce. Nothing imports them for
+  documents any more. Remove or repoint.
+- **Jest does not map `react-dom` to Next's canary**, so components built on
+  `useFormState`/`useFormStatus` cannot be covered by a component test at all.
+- **`@rental-trust/*` package names** still carry the old brand.
+- **The PII migration has never run against a real Postgres.** Docker was
+  unavailable in the session that wrote it. Run it against staging before
+  production; it has a pre-flight guard for cross-role email collisions but the
+  guard itself is also unexercised.
