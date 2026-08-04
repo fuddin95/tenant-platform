@@ -23,10 +23,10 @@ const mockEnv: Env = {
 const mockDb = {} as Parameters<typeof makeContainer>[0];
 
 describe('makeContainer', () => {
-  it('returns a container with 7 routers without throwing', () => {
+  it('returns a container with 8 routers without throwing', () => {
     const container = makeContainer(mockDb, mockEnv);
     expect(Array.isArray(container.routers)).toBe(true);
-    expect(container.routers).toHaveLength(7);
+    expect(container.routers).toHaveLength(8);
   });
 
   it('each router entry has a path and a router object', () => {

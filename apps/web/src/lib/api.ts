@@ -69,9 +69,16 @@ import {
   TenantReferenceCodec,
   NotificationCodec,
   GrantedDocumentCodec,
+  ShareLinkSummaryCodec,
+  CreateShareLinkResultCodec,
+  ValidateTokenResultCodec,
 } from '@/types/codecs';
 import type {
   GrantedDocument,
+  ShareLinkSummary,
+  CreateShareLinkResult,
+  ValidateTokenResult,
+  FactCategory,
   Role,
   SafeUser,
   Property,
@@ -448,6 +455,40 @@ export const requestDocumentUploadUrl = (data: UploadUrlInput): Promise<Document
  * same guard chain as the viewer (revocation, expiry, ownership, allowedDocs),
  * so this cannot be used to enumerate documents around the view guard.
  */
+// ── Share links ────────────────────────────────────────────────────────
+
+export const fetchShareLinks = (): Promise<readonly ShareLinkSummary[]> =>
+  requestJson(t.array(ShareLinkSummaryCodec), '/share-links');
+
+export type CreateShareLinkInput = {
+  readonly recipientEmail: string;
+  readonly recipientName: string;
+  readonly relation: string;
+  readonly allowedFacts: readonly FactCategory[];
+  readonly expiresAt: string;
+};
+
+export const createShareLink = (input: CreateShareLinkInput): Promise<CreateShareLinkResult> =>
+  requestJson(CreateShareLinkResultCodec, '/share-links', { method: 'POST', body: input });
+
+export const revokeShareLink = (id: string): Promise<void> =>
+  requestVoid(`/share-links/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/**
+ * Public — no auth. The token goes in the BODY, never the path: the backend
+ * logs `${method} ${path}` and a share token is a bearer credential.
+ * `clientIp` is forwarded for the audit trail but recorded by the backend as
+ * caller-reported, not observed.
+ */
+export const validateShareToken = (
+  token: string,
+  clientIp?: string,
+): Promise<ValidateTokenResult> =>
+  requestJson(ValidateTokenResultCodec, '/share-links/validate', {
+    method: 'POST',
+    body: { token, ...(clientIp === undefined ? {} : { clientIp }) },
+  });
+
 export const fetchGrantDocuments = (grantId: string): Promise<readonly GrantedDocument[]> =>
   requestJson(t.array(GrantedDocumentCodec), `/documents?grantId=${encodeURIComponent(grantId)}`);
 

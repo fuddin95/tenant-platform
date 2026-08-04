@@ -1,262 +1,142 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-assignment */
-import { createShareLinkAction, revokeShareLinkAction } from '../shareLink'
-
-// Hoisted mocks — must be declared before any imports that use them
-jest.mock('crypto', () => ({
-  randomUUID: jest.fn().mockReturnValue('test-uuid-1234'),
-  createHash: jest.fn().mockReturnValue({
-    update: jest.fn().mockReturnThis(),
-    digest: jest.fn().mockReturnValue('hashed-test-uuid'),
-  }),
-}))
-
-jest.mock('@/lib/api', () => ({
-  fetchCurrentUserOrNull: jest.fn(),
-}))
-
-jest.mock('@rental-trust/database', () => ({
-  FactCategory: {
-    IDENTITY: 'IDENTITY',
-    INCOME: 'INCOME',
-    RENTAL_HISTORY: 'RENTAL_HISTORY',
-    REFERENCES: 'REFERENCES',
-    CREDIT: 'CREDIT',
-  },
-  db: {
-    shareLink: {
-      create: jest.fn(),
-      update: jest.fn(),
-      findUnique: jest.fn(),
-    },
-    shareLinkEvent: { create: jest.fn() },
-  },
-}))
+jest.mock('@/lib/api', () => {
+  class ApiClientError extends Error {}
+  class ApiUnauthorizedError extends ApiClientError {}
+  class ApiForbiddenError extends ApiClientError {}
+  class ApiNotFoundError extends ApiClientError {}
+  class ApiValidationError extends ApiClientError {}
+  return {
+    createShareLink: jest.fn(),
+    revokeShareLink: jest.fn(),
+    ApiClientError,
+    ApiUnauthorizedError,
+    ApiForbiddenError,
+    ApiNotFoundError,
+    ApiValidationError,
+  }
+})
 
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn() }))
 
-import { fetchCurrentUserOrNull } from '@/lib/api'
-import { db } from '@rental-trust/database'
+import {
+  createShareLink,
+  revokeShareLink,
+  ApiForbiddenError,
+  ApiNotFoundError,
+  ApiUnauthorizedError,
+  ApiValidationError,
+} from '@/lib/api'
+import { createShareLinkAction, revokeShareLinkAction } from '../shareLink'
 
-const mockAuth = jest.mocked(fetchCurrentUserOrNull)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockShareLinkCreate = jest.mocked(db.shareLink.create)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockShareLinkUpdate = jest.mocked(db.shareLink.update)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockShareLinkFindUnique = jest.mocked(db.shareLink.findUnique)
-// eslint-disable-next-line @typescript-eslint/unbound-method
-const mockShareLinkEventCreate = jest.mocked(db.shareLinkEvent.create)
+const mockCreate = jest.mocked(createShareLink)
+const mockRevoke = jest.mocked(revokeShareLink)
 
-// SafeUser from the backend's GET /auth/me — a flat user, not a session envelope.
-const tenantSession = {
-  id: 'tenant-abc',
-  role: 'TENANT' as const,
-  email: 'tenant@example.com',
-  name: 'Tenant Example',
-}
+const futureDay = (): string =>
+  new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString().slice(0, 10)
 
-const landlordSession = {
-  id: 'landlord-xyz',
-  role: 'LANDLORD' as const,
-  email: 'landlord@example.com',
-  name: 'Landlord Example',
-}
-
-function makeCreateFormData(overrides: Record<string, string | readonly string[]> = {}): FormData {
+function createFormData(overrides: Record<string, string | readonly string[]> = {}): FormData {
   const fd = new FormData()
-  fd.append('recipientEmail', overrides.recipientEmail as string ?? 'landlord@example.com')
-  fd.append('recipientName', overrides.recipientName as string ?? 'John Landlord')
-  fd.append('relation', overrides.relation as string ?? 'Potential landlord')
+  fd.append('recipientEmail', (overrides.recipientEmail as string) ?? 'landlord@example.com')
+  fd.append('recipientName', (overrides.recipientName as string) ?? 'Sam Chen')
+  fd.append('relation', (overrides.relation as string) ?? 'Prospective landlord')
+  fd.append('expiresAt', (overrides.expiresAt as string) ?? futureDay())
   const facts = (overrides.allowedFacts as readonly string[]) ?? ['IDENTITY']
-  facts.forEach(f => fd.append('allowedFacts', f))
-  fd.append('expiresAt', overrides.expiresAt as string ?? '2099-01-01')
+  facts.forEach((f) => fd.append('allowedFacts', f))
   return fd
 }
 
-// ── createShareLinkAction ─────────────────────────────────────────────────────
-
 describe('createShareLinkAction', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkCreate as jest.MockedFunction<any>).mockResolvedValue({ id: 'sl-123' })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkEventCreate as jest.MockedFunction<any>).mockResolvedValue({ id: 'sle-1' })
+  beforeEach(() => jest.clearAllMocks())
+
+  it('delegates to the backend and returns the one-time link', async () => {
+    mockCreate.mockResolvedValue({ id: 'link-1', token: 'raw-token-abc' })
+
+    const result = await createShareLinkAction(null, createFormData())
+
+    expect(result).toEqual({ success: true, link: '/v/raw-token-abc' })
   })
 
-  it('returns { error } when not authenticated', async () => {
-    mockAuth.mockResolvedValue(null as never)
-    const result = await createShareLinkAction(null, makeCreateFormData())
-    expect(result).toEqual({ error: 'Not authenticated.' })
+  // Identity comes from the auth cookie server-side; the client must never
+  // assert a tenantId (Rule 1).
+  it('never sends a tenantId', async () => {
+    mockCreate.mockResolvedValue({ id: 'link-1', token: 'raw-token-abc' })
+
+    await createShareLinkAction(null, createFormData())
+
+    const sent = mockCreate.mock.calls[0]?.[0]
+    expect(sent).not.toHaveProperty('tenantId')
   })
 
-  it('returns { error } when role is LANDLORD', async () => {
-    mockAuth.mockResolvedValue(landlordSession as never)
-    const result = await createShareLinkAction(null, makeCreateFormData())
-    expect(result).toEqual({ error: 'Only tenants can create share links.' })
+  it('rejects an empty fact selection before calling the backend', async () => {
+    const result = await createShareLinkAction(null, createFormData({ allowedFacts: [] }))
+
+    expect(result).toEqual({ error: 'Select at least one fact category.' })
+    expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('returns { error } for invalid email', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    const result = await createShareLinkAction(null, makeCreateFormData({ recipientEmail: 'not-an-email' }))
-    expect(result).toHaveProperty('error')
+  it('rejects an invalid email before calling the backend', async () => {
+    const result = await createShareLinkAction(null, createFormData({ recipientEmail: 'nope' }))
+
+    expect(result).toEqual({ error: 'Invalid email address.' })
+    expect(mockCreate).not.toHaveBeenCalled()
   })
 
-  it('returns { error } when allowedFacts is empty', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    const fd = new FormData()
-    fd.append('recipientEmail', 'landlord@example.com')
-    fd.append('recipientName', 'John')
-    fd.append('relation', 'Landlord')
-    fd.append('expiresAt', '2099-01-01')
-    // no allowedFacts appended
-    const result = await createShareLinkAction(null, fd)
-    expect(result).toHaveProperty('error')
+  it('maps an unauthorized backend error to a friendly message', async () => {
+    mockCreate.mockRejectedValue(new ApiUnauthorizedError('unauthorized'))
+
+    await expect(createShareLinkAction(null, createFormData())).resolves.toEqual({
+      error: 'Not authenticated.',
+    })
   })
 
-  it('returns { error } when expiresAt is in the past', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    const result = await createShareLinkAction(null, makeCreateFormData({ expiresAt: '2000-01-01' }))
-    expect(result).toHaveProperty('error')
-  })
-
-  it('stores tokenHash (not raw token) in DB and returns raw token in link', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-
-    const result = await createShareLinkAction(null, makeCreateFormData())
-
-    // DB must receive the hash, never the raw token
-    expect(mockShareLinkCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ tokenHash: 'hashed-test-uuid' }),
-      })
+  it('never leaks raw backend error text on an unexpected failure', async () => {
+    mockCreate.mockRejectedValue(
+      new Error('duplicate key value violates unique constraint "share_link_token_hash_key"'),
     )
-    // The 'token' field must NOT appear in the DB call
-    expect(mockShareLinkCreate).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ token: expect.anything() }) })
-    )
-    // The returned link uses the raw UUID
-    expect(result).toMatchObject({ success: true, link: '/v/test-uuid-1234' })
-  })
 
-  it('creates a LINK_CREATED audit event with TENANT actor', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    await createShareLinkAction(null, makeCreateFormData())
-    expect(mockShareLinkEventCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          shareLinkId: 'sl-123',
-          eventType: 'LINK_CREATED',
-          actorId: 'tenant-abc',
-          actorType: 'TENANT',
-        }),
-      })
-    )
-  })
+    const result = await createShareLinkAction(null, createFormData())
 
-  it('returns { success: true, link } on valid input', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    const result = await createShareLinkAction(null, makeCreateFormData())
-    expect(result).toMatchObject({ success: true, link: '/v/test-uuid-1234' })
+    expect(result).toEqual({ error: 'Could not create the share link. Please try again.' })
+    expect(JSON.stringify(result)).not.toContain('constraint')
   })
 })
 
-// ── revokeShareLinkAction ─────────────────────────────────────────────────────
-
 describe('revokeShareLinkAction', () => {
-  const mockShareLink = {
-    id: 'sl-123',
-    tenantId: 'tenant-abc',
-    revokedAt: null,
-  }
+  beforeEach(() => jest.clearAllMocks())
 
-  beforeEach(() => {
-    jest.clearAllMocks()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkFindUnique as jest.MockedFunction<any>).mockResolvedValue(mockShareLink)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkUpdate as jest.MockedFunction<any>).mockResolvedValue({ ...mockShareLink, revokedAt: new Date() })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkEventCreate as jest.MockedFunction<any>).mockResolvedValue({ id: 'sle-2' })
-  })
-
-  function makeRevokeFormData(id = 'sl-123'): FormData {
+  it('delegates revocation to the backend (Rule 4)', async () => {
+    mockRevoke.mockResolvedValue(undefined)
     const fd = new FormData()
-    fd.append('id', id)
-    return fd
-  }
+    fd.append('id', 'link-1')
 
-  it('returns { error } when not authenticated', async () => {
-    mockAuth.mockResolvedValue(null as never)
-    const result = await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(result).toEqual({ error: 'Not authenticated.' })
+    await expect(revokeShareLinkAction(null, fd)).resolves.toEqual({ success: true })
+    expect(mockRevoke).toHaveBeenCalledWith('link-1')
   })
 
-  it('returns { error } when role is LANDLORD', async () => {
-    mockAuth.mockResolvedValue(landlordSession as never)
-    const result = await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(result).toEqual({ error: 'Only tenants can revoke share links.' })
+  it('surfaces a forbidden revocation as access denied (Rule 1)', async () => {
+    mockRevoke.mockRejectedValue(new ApiForbiddenError('forbidden'))
+    const fd = new FormData()
+    fd.append('id', 'someone-elses-link')
+
+    await expect(revokeShareLinkAction(null, fd)).resolves.toEqual({ error: 'Access denied.' })
   })
 
-  it('returns { error } when share link not found', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkFindUnique as jest.MockedFunction<any>).mockResolvedValue(null)
-    const result = await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(result).toEqual({ error: 'Share link not found.' })
-  })
+  it('surfaces a missing link as not found', async () => {
+    mockRevoke.mockRejectedValue(new ApiNotFoundError('missing'))
+    const fd = new FormData()
+    fd.append('id', 'nope')
 
-  it('returns { error } when share link belongs to different tenant', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkFindUnique as jest.MockedFunction<any>).mockResolvedValue({
-      ...mockShareLink,
-      tenantId: 'other-tenant-999',
+    await expect(revokeShareLinkAction(null, fd)).resolves.toEqual({
+      error: 'Share link not found.',
     })
-    const result = await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(result).toEqual({ error: 'Access denied.' })
   })
 
-  it('returns { error } when share link already revoked', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(mockShareLinkFindUnique as jest.MockedFunction<any>).mockResolvedValue({
-      ...mockShareLink,
-      revokedAt: new Date('2024-01-01'),
+  it('passes through the backend validation message for an already-revoked link', async () => {
+    mockRevoke.mockRejectedValue(new ApiValidationError('Share link already revoked', 400))
+    const fd = new FormData()
+    fd.append('id', 'link-1')
+
+    await expect(revokeShareLinkAction(null, fd)).resolves.toEqual({
+      error: 'Share link already revoked',
     })
-    const result = await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(result).toEqual({ error: 'Share link already revoked.' })
-  })
-
-  it('sets revokedAt and status REVOKED in DB', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(mockShareLinkUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'sl-123' },
-        data: expect.objectContaining({ status: 'REVOKED', revokedAt: expect.any(Date) }),
-      })
-    )
-  })
-
-  it('creates a LINK_REVOKED audit event with TENANT actor', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(mockShareLinkEventCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          shareLinkId: 'sl-123',
-          eventType: 'LINK_REVOKED',
-          actorId: 'tenant-abc',
-          actorType: 'TENANT',
-        }),
-      })
-    )
-  })
-
-  it('returns { success: true } on valid revoke', async () => {
-    mockAuth.mockResolvedValue(tenantSession as never)
-    const result = await revokeShareLinkAction(null, makeRevokeFormData())
-    expect(result).toEqual({ success: true })
   })
 })

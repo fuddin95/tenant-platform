@@ -1,17 +1,23 @@
 'use server'
 
-// NOTE: unlike every other server action, this one still talks to Prisma
-// directly. TEN-108 shipped the ShareLink/ShareLinkEvent models and this
-// web-side action, but no Express endpoints — there is nothing to call yet.
-// Tracked as TICKET-033; auth here now comes from the backend session so the
-// module no longer depends on NextAuth.
-import { createHash, randomUUID } from 'crypto'
 import { z } from 'zod'
-import { FactCategory, db } from '@rental-trust/database'
-import { fetchCurrentUserOrNull } from '@/lib/api'
 import { revalidatePath } from 'next/cache'
+import {
+  createShareLink,
+  revokeShareLink,
+  ApiForbiddenError,
+  ApiNotFoundError,
+  ApiUnauthorizedError,
+  ApiValidationError,
+} from '@/lib/api'
 
-const FactCategoryEnum = z.nativeEnum(FactCategory)
+const FactCategoryEnum = z.enum([
+  'IDENTITY',
+  'INCOME',
+  'RENTAL_HISTORY',
+  'REFERENCES',
+  'CREDIT',
+])
 
 const CreateShareLinkSchema = z.object({
   recipientEmail: z.string().email('Invalid email address.'),
@@ -35,16 +41,20 @@ export type RevokeShareLinkState =
   | { readonly success: true }
   | null
 
+/** Never surface raw backend text to the user (CLAUDE.md). */
+const messageFor = (err: unknown, fallback: string): string => {
+  if (err instanceof ApiUnauthorizedError) return 'Not authenticated.'
+  if (err instanceof ApiForbiddenError) return 'Access denied.'
+  if (err instanceof ApiNotFoundError) return 'Share link not found.'
+  // ApiValidationError carries the backend's own sanitised message.
+  if (err instanceof ApiValidationError) return err.message
+  return fallback
+}
+
 export async function createShareLinkAction(
   _prev: CreateShareLinkState,
   formData: FormData,
 ): Promise<CreateShareLinkState> {
-  const user = await fetchCurrentUserOrNull()
-  if (!user) return { error: 'Not authenticated.' }
-  if (user.role !== 'TENANT') return { error: 'Only tenants can create share links.' }
-
-  const tenantId = user.id
-
   const parsed = CreateShareLinkSchema.safeParse({
     recipientEmail: formData.get('recipientEmail'),
     recipientName:  formData.get('recipientName'),
@@ -54,70 +64,39 @@ export async function createShareLinkAction(
   })
   if (!parsed.success) return { error: parsed.error.errors[0]?.message ?? 'Invalid input.' }
 
-  const { recipientEmail, recipientName, relation, allowedFacts, expiresAt } = parsed.data
+  const { expiresAt, ...rest } = parsed.data
 
+  // End-of-day UTC, matching the previous behaviour. The backend re-checks that
+  // the result is in the future (Rule 8) — this is a UX nicety, not the guard.
   const expiryDate = new Date(`${expiresAt}T23:59:59Z`)
-  if (isNaN(expiryDate.getTime())) return { error: 'Invalid expiry date.' }
-  if (expiryDate <= new Date()) return { error: 'Expiry date must be in the future.' }
+  if (Number.isNaN(expiryDate.getTime())) return { error: 'Invalid expiry date.' }
 
-  // Constitution Rule 2: raw token never stored — only its SHA-256 hash
-  const token     = randomUUID()
-  const tokenHash = createHash('sha256').update(token).digest('hex')
-
-  const shareLink = await db.shareLink.create({
-    data: { tenantId, recipientEmail, recipientName, relation, allowedFacts, tokenHash, expiresAt: expiryDate },
-  })
-
-  // Constitution Rule 3: every access event is logged
-  await db.shareLinkEvent.create({
-    data: {
-      shareLinkId: shareLink.id,
-      eventType:   'LINK_CREATED',
-      actorId:     tenantId,
-      actorType:   'TENANT',
-      metadata:    { allowedFacts, recipientEmail },
-    },
-  })
-
-  revalidatePath('/profile')
-  return { success: true, link: `/v/${token}` }
+  try {
+    // Tenant identity comes from the auth cookie server-side, so the client
+    // never asserts a tenantId. Role enforcement is the backend's job.
+    const { token } = await createShareLink({ ...rest, expiresAt: expiryDate.toISOString() })
+    revalidatePath('/profile')
+    // The raw token exists only in this response — only its SHA-256 digest is
+    // persisted, so this is the one and only chance to surface the link.
+    return { success: true, link: `/v/${token}` }
+  } catch (err: unknown) {
+    return { error: messageFor(err, 'Could not create the share link. Please try again.') }
+  }
 }
 
 export async function revokeShareLinkAction(
   _prev: RevokeShareLinkState,
   formData: FormData,
 ): Promise<RevokeShareLinkState> {
-  const user = await fetchCurrentUserOrNull()
-  if (!user) return { error: 'Not authenticated.' }
-  if (user.role !== 'TENANT') return { error: 'Only tenants can revoke share links.' }
-
-  const tenantId = user.id
-
   const parsed = RevokeShareLinkSchema.safeParse({ id: formData.get('id') })
   if (!parsed.success) return { error: 'Invalid request.' }
 
-  const { id } = parsed.data
-
-  const shareLink = await db.shareLink.findUnique({ where: { id } })
-  if (!shareLink) return { error: 'Share link not found.' }
-  if (shareLink.tenantId !== tenantId) return { error: 'Access denied.' }
-  // Constitution Rule 4: revocation is immediate and absolute
-  if (shareLink.revokedAt !== null) return { error: 'Share link already revoked.' }
-
-  await db.shareLink.update({
-    where: { id },
-    data:  { status: 'REVOKED', revokedAt: new Date() },
-  })
-
-  await db.shareLinkEvent.create({
-    data: {
-      shareLinkId: id,
-      eventType:   'LINK_REVOKED',
-      actorId:     tenantId,
-      actorType:   'TENANT',
-    },
-  })
-
-  revalidatePath('/profile')
-  return { success: true }
+  try {
+    // Ownership and already-revoked checks are backend-enforced (Rules 1 + 4).
+    await revokeShareLink(parsed.data.id)
+    revalidatePath('/profile')
+    return { success: true }
+  } catch (err: unknown) {
+    return { error: messageFor(err, 'Could not revoke the share link. Please try again.') }
+  }
 }

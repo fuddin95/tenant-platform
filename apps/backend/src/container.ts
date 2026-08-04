@@ -15,6 +15,7 @@ import { makeAuditRepository } from './repositories/prisma/audit.repository';
 import { makeNotificationRepository } from './repositories/prisma/notification.repository';
 import { makeDocumentRepository } from './repositories/prisma/document.repository';
 import { makeReferenceRepository } from './repositories/prisma/reference.repository';
+import { makeShareLinkRepository } from './repositories/prisma/shareLink.repository';
 
 // ── Services ──────────────────────────────────────────────────────────────────
 import { makeAuthService } from './services/auth.service';
@@ -25,6 +26,7 @@ import { makeGrantService } from './services/grant.service';
 import { makeDocumentService } from './services/document.service';
 import { makeProfileService } from './services/profile.service';
 import { makeNotificationService } from './services/notification.service';
+import { makeShareLinkService } from './services/shareLink.service';
 
 // ── Handlers ──────────────────────────────────────────────────────────────────
 import { makeAuthHandlers } from './handlers/auth.handlers';
@@ -34,6 +36,7 @@ import { makeGrantHandlers } from './handlers/grant.handlers';
 import { makeDocumentHandlers } from './handlers/document.handlers';
 import { makeProfileHandlers } from './handlers/profile.handlers';
 import { makeNotificationHandlers } from './handlers/notification.handlers';
+import { makeShareLinkHandlers } from './handlers/shareLink.handlers';
 
 // ── Routers ───────────────────────────────────────────────────────────────────
 import { makeAuthRouter } from './routes/auth';
@@ -43,6 +46,7 @@ import { makeGrantRouter } from './routes/grants';
 import { makeDocumentRouter } from './routes/documents';
 import { makeProfileRouter } from './routes/profile';
 import { makeNotificationRouter } from './routes/notifications';
+import { makeShareLinkRouter } from './routes/shareLinks';
 
 // ── Middleware ────────────────────────────────────────────────────────────────
 import { makeRequireAuth } from './middleware/requireAuth';
@@ -72,6 +76,7 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
   const notifRepo = makeNotificationRepository(db);
   const documentRepo = makeDocumentRepository(db);
   const referenceRepo = makeReferenceRepository(db);
+  const shareLinkRepo = makeShareLinkRepository(db);
 
   // ── Services ─────────────────────────────────────────────────────────────────
   const authService = makeAuthService(landlordRepo, tenantRepo, profileRepo, jwt);
@@ -89,6 +94,7 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
   const documentService = makeDocumentService(profileRepo, documentRepo, grantRepo, auditRepo, s3);
   const profileService = makeProfileService(profileRepo, referenceRepo);
   const notifService = makeNotificationService(notifRepo);
+  const shareLinkService = makeShareLinkService(shareLinkRepo);
 
   // ── Middleware ────────────────────────────────────────────────────────────────
   const requireAuth = makeRequireAuth(jwt);
@@ -137,6 +143,11 @@ export const makeContainer = (db: PrismaClient, env: Env): Container => {
     {
       path: '/api/v1/notifications',
       router: makeNotificationRouter(makeNotificationHandlers(notifService), requireAuth),
+    },
+    // share-links router owns a public /validate plus tenant-only routes
+    {
+      path: '/api/v1/share-links',
+      router: makeShareLinkRouter(makeShareLinkHandlers(shareLinkService), withTenantAuth),
     },
   ];
 
