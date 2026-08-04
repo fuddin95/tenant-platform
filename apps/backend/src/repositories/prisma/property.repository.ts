@@ -6,6 +6,7 @@ import type {
   PropertyWithCount,
   PublicProperty,
 } from '../interfaces/IPropertyRepository';
+import { fetchNamesBySubjectIds, requireName } from './personalInfo.helpers';
 
 export const makePropertyRepository = (db: PrismaClient): IPropertyRepository => ({
   findByLandlord: async (landlordId): Promise<PropertyWithCount[]> => {
@@ -19,10 +20,7 @@ export const makePropertyRepository = (db: PrismaClient): IPropertyRepository =>
   findById: (id) => db.property.findUnique({ where: { id } }),
 
   findBySlug: async (applySlug): Promise<PublicProperty | null> => {
-    const row = await db.property.findUnique({
-      where: { applySlug },
-      include: { landlord: { select: { name: true } } },
-    });
+    const row = await db.property.findUnique({ where: { applySlug } });
     if (!row) return null;
     // TEN-035 Gap 2: a non-ACTIVE listing (FILLED/INACTIVE) is not publicly
     // reachable at all — the service turns this into a 404 (getBySlug throws
@@ -32,6 +30,9 @@ export const makePropertyRepository = (db: PrismaClient): IPropertyRepository =>
     // already has bookmarked: it is no longer accepting applications, so a
     // 404 there is correct, not a regression.
     if (row.status !== 'ACTIVE') return null;
+    // Landlord name lives in PersonalInfo (TICKET-037), joined here via
+    // row.landlordId rather than a nested `landlord` include.
+    const landlordNames = await fetchNamesBySubjectIds(db, [row.landlordId]);
     return {
       id: row.id,
       landlordId: row.landlordId,
@@ -39,7 +40,7 @@ export const makePropertyRepository = (db: PrismaClient): IPropertyRepository =>
       city: row.city,
       rent: Number(row.rent),
       bedrooms: row.bedrooms,
-      landlordName: row.landlord.name,
+      landlordName: requireName(landlordNames, row.landlordId),
       requiredDocs: row.requiredDocs,
     };
   },

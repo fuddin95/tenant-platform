@@ -15,6 +15,9 @@ const mockGrantDb = {
     create: jest.fn(),
     update: jest.fn(),
   },
+  personalInfo: {
+    findMany: jest.fn(),
+  },
 } as unknown as PrismaClient;
 
 const grantRepo = makeGrantRepository(mockGrantDb);
@@ -22,7 +25,7 @@ const grantRepo = makeGrantRepository(mockGrantDb);
 describe('makeGrantRepository', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('findByTenant includes computed status ACTIVE', async () => {
+  it('findByTenant includes computed status ACTIVE, joining landlordName through PersonalInfo', async () => {
     (mockGrantDb.accessGrant.findMany as jest.Mock).mockResolvedValue([
       {
         id: 'g1',
@@ -32,11 +35,16 @@ describe('makeGrantRepository', () => {
         grantedAt: now,
         allowedDocs: ['GOVERNMENT_ID'],
         application: {
-          property: { address: '100 King St', landlord: { name: 'L1' } },
+          property: { address: '100 King St', landlordId: 'l1' },
         },
       },
     ]);
+    (mockGrantDb.personalInfo.findMany as jest.Mock).mockResolvedValue([{ subjectId: 'l1', name: 'L1' }]);
     const [result] = await grantRepo.findByTenant('t1');
+    expect(mockGrantDb.personalInfo.findMany).toHaveBeenCalledWith({
+      where: { subjectId: { in: ['l1'] } },
+      select: { subjectId: true, name: true },
+    });
     expect(result.status).toBe('ACTIVE');
     expect(result.landlordName).toBe('L1');
     expect(result.allowedDocs).toContain('GOVERNMENT_ID');
@@ -55,10 +63,11 @@ describe('makeGrantRepository', () => {
         grantedAt: now,
         allowedDocs: ['GOVERNMENT_ID'],
         application: {
-          property: { address: '100 King St', landlord: { name: 'L1' } },
+          property: { address: '100 King St', landlordId: 'l1' },
         },
       },
     ]);
+    (mockGrantDb.personalInfo.findMany as jest.Mock).mockResolvedValue([{ subjectId: 'l1', name: 'L1' }]);
     const [result] = await grantRepo.findByTenant('t1');
     expect(result.applicationId).toBe('app-42');
   });
@@ -72,11 +81,28 @@ describe('makeGrantRepository', () => {
         expiresAt: future,
         grantedAt: now,
         allowedDocs: [],
-        application: { property: { address: '1 Bay St', landlord: { name: 'L2' } } },
+        application: { property: { address: '1 Bay St', landlordId: 'l2' } },
       },
     ]);
+    (mockGrantDb.personalInfo.findMany as jest.Mock).mockResolvedValue([{ subjectId: 'l2', name: 'L2' }]);
     const [result] = await grantRepo.findByTenant('t1');
     expect(result.status).toBe('REVOKED');
+  });
+
+  it('throws when a property has no matching PersonalInfo row (data integrity violation)', async () => {
+    (mockGrantDb.accessGrant.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: 'g3',
+        applicationId: 'app-3',
+        revokedAt: null,
+        expiresAt: future,
+        grantedAt: now,
+        allowedDocs: [],
+        application: { property: { address: '9 Elm St', landlordId: 'l9' } },
+      },
+    ]);
+    (mockGrantDb.personalInfo.findMany as jest.Mock).mockResolvedValue([]);
+    await expect(grantRepo.findByTenant('t1')).rejects.toThrow('PersonalInfo missing for subject');
   });
 
   it('revoke sets revokedAt and revokedBy', async () => {

@@ -12,31 +12,50 @@ datasource db {
 // CORE OBJECTS — only three exist at MVP
 // ─────────────────────────────────────────────
 
+// PII (email, name, phone, city) has been moved off Landlord and Tenant and
+// into PersonalInfo — see that model below. Landlord/Tenant keep only their
+// own identity, credentials, and relations (Constitution: PII lives in
+// exactly one gated, auditable place).
 model Landlord {
   id           String         @id @default(cuid())
-  email        String         @unique
-  name         String
   passwordHash String?
   role         LandlordRole   @default(INDEPENDENT_LANDLORD)
-  city       String?
-  phone      String?
   properties Property[]
   createdAt  DateTime       @default(now())
   updatedAt  DateTime       @updatedAt
-
-  @@index([email])
 }
 
 model Tenant {
   id           String        @id @default(cuid())
-  email        String        @unique
-  name         String
   passwordHash String?
   profile      Profile?
   applications Application[]
   shareLinks   ShareLink[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
+}
+
+// ─────────────────────────────────────────────
+// PII — the single gated, auditable home for identifying data
+// Constitution Rule 1: tenants own their data; landlords get zero write
+// access to tenant records, including this table.
+// ─────────────────────────────────────────────
+// subjectId/subjectType is a polymorphic pointer at either a Tenant.id or a
+// Landlord.id (distinguished by subjectType). Prisma cannot express a single
+// foreign key that targets two different models, so this is intentionally
+// not a `@relation` — callers join application-side: look up PersonalInfo by
+// email (the login identifier) or by subjectId, then load the matching
+// Tenant/Landlord row by id. See apps/backend repositories for the join.
+model PersonalInfo {
+  id          String    @id @default(cuid())
+  subjectId   String    @unique
+  subjectType ActorType
+  email       String    @unique
+  name        String
+  phone       String?
+  city        String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([email])
 }
