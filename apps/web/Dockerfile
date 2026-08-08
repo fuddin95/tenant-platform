@@ -12,6 +12,17 @@ RUN npm ci
 # Generate Prisma client
 FROM deps AS builder
 COPY . .
+
+# NEXT_PUBLIC_* vars are inlined into the client bundle at BUILD time — they are
+# not read from the environment at runtime. Without these ARGs the browser
+# bundle bakes in `undefined` while the server process still sees the runtime
+# var, so SSR renders correctly and hydration then throws. Railway exposes
+# service variables to Dockerfile builds as build args.
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_OAUTH_ENABLED
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_OAUTH_ENABLED=$NEXT_PUBLIC_OAUTH_ENABLED
+
 RUN npm run db:generate
 RUN npm run build --workspace=apps/web
 
