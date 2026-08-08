@@ -20,6 +20,12 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      # Inlined into the client bundle at build time — setting these under
+      # `environment:` below would reach only the server process, leaving the
+      # browser with `undefined`. See the ARG block in apps/web/Dockerfile.
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:3001
+        NEXT_PUBLIC_OAUTH_ENABLED: ${NEXT_PUBLIC_OAUTH_ENABLED:-true}
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -53,6 +59,18 @@ services:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_KMS_KEY_ID: ${AWS_KMS_KEY_ID}
+      # utils/env.ts parses process.env at import time, so anything required and
+      # missing here is a boot crash-loop, not a degraded start. The Google vars
+      # are required whenever OAUTH_ENABLED is true.
+      JWT_SECRET: ${JWT_SECRET}
+      FRONTEND_URL: http://localhost:3000
+      OAUTH_ENABLED: ${OAUTH_ENABLED:-true}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      # Must match an Authorized redirect URI on the Google client exactly. The
+      # browser resolves this via the 3001 port mapping, not the compose network,
+      # so it is localhost here rather than the `backend` service name.
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:3001/api/v1/auth/google/callback}
     depends_on:
       postgres:
         condition: service_healthy
